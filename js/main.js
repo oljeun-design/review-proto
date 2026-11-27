@@ -1,0 +1,393 @@
+// I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
+import * as THREE from 'three';
+import { Look } from './look.js?v=1';
+import { Naru, Butterfly, Trail, Reticle, makeLaptopDesk } from './scene.js?v=1';
+import { ui } from './ui.js?v=1';
+
+const VERSION = 'v1';
+const DEG = Math.PI / 180;
+const Q = new URLSearchParams(location.search);
+const CFG = {
+  deskH: +Q.get('h') || 0.35,          // 눈(폰)~책상 면 높이 가정 (m)
+  camFovLong: +Q.get('fov') || 65,     // 폰 후면 카메라 긴 변 화각 (도)
+  forceMode: Q.get('mode'),            // 'phone' | 'laptop'
+  debug: Q.has('debug'),
+  flyYaw: 25 * DEG,                    // 내 나비: 정면 기준 왼쪽 25°
+  flyPitch: 30 * DEG,                  //          위 30°
+  flyDist: 0.9,
+  gazeTime: 1.0,                       // 바라보기 선택 시간 (초)
+};
+
+// ── 렌더러 · 장면 ──
+const canvas = document.getElementById('gl');
+const video = document.getElementById('cam');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x000000, 0);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.02, 30);
+camera.position.set(0, 0, 0);
+
+const look = new Look(document.getElementById('touch'), camera);
+const naru = new Naru();
+const fly = new Butterfly();
+const trail = new Trail(scene);
+const reticle = new Reticle();
+scene.add(naru.group, fly.group, reticle.group);
+naru.group.visible = false;
+reticle.group.visible = false;
+
+let mode = 'phone';
+let camActive = false;
+
+// ── 화각: 카메라 영상(object-fit: cover)과 3D가 같은 크기로 보이게 ──
+function updateFov() {
+  const W = window.innerWidth, H = window.innerHeight, aspect = W / H;
+  camera.aspect = aspect;
+  let vfov;
+  if (camActive && video.videoWidth) {
+    const va = video.videoWidth / video.videoHeight;
+    const t = Math.tan((CFG.camFovLong * DEG) / 2);
+    const tw = va >= 1 ? t : t * va;      // 영상 가로 반각 tan
+    const th = va >= 1 ? t / va : t;      // 영상 세로 반각 tan
+    vfov = 2 * Math.atan(aspect > va ? tw / aspect : th);
+  } else {
+    vfov = (aspect < 1 ? 62 : 50) * DEG;
+  }
+  camera.fov = vfov / DEG;
+  camera.updateProjectionMatrix();
+  renderer.setSize(W, H, false);
+}
+window.addEventListener('resize', updateFov);
+video.addEventListener('loadedmetadata', updateFov);
+updateFov();
+
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    });
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// ── 공간 계산 ──
+const _f = new THREE.Vector3();
+function camForward(out = _f) { return out.set(0, 0, -1).applyQuaternion(camera.quaternion); }
+function yawOf(v) { return Math.atan2(-v.x, -v.z); }
+function dirFrom(yaw, pitch, out = new THREE.Vector3()) {
+  return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+}
+// 화면 중앙이 책상 면(수평, 눈 아래 deskH)과 만나는 점
+const aim = { pos: new THREE.Vector3(), ok: false, tooFlat: false };
+function updateAim() {
+  const f = camForward();
+  const down = Math.asin(THREE.MathUtils.clamp(-f.y, -1, 1));
+  const minDown = Math.atan2(CFG.deskH, 1.2);       // 1.2m 보다 멀면 제한
+  aim.tooFlat = down < minDown;
+  const d = THREE.MathUtils.clamp(CFG.deskH / Math.tan(Math.max(down, minDown)), 0.18, 1.2);
+  const yaw = yawOf(f);
+  aim.pos.set(-Math.sin(yaw) * d, -CFG.deskH, -Math.cos(yaw) * d);
+  aim.ok = true;
+}
+
+// ── 상태 ──
+const S = {
+  stage: 'start',
+  placed: false,
+  baseYaw: 0,
+  naruScale: 1,
+  pinchFrom: 1,
+  aligning: false,
+  ignite: null,      // { t, from, to, c1, c2 }
+  flyArrived: false,
+  gaze: { key: null, t: 0 },
+  t: 0,
+  stageT: 0,        // 단계 들어온 뒤 시간 (안내 읽을 틈)
+};
+
+const HINTS = {
+  place: {
+    main: '책상 위, 나루를 둘 곳을 화면 가운데에 맞춰 주세요',
+    sub: '글래스에서는 책상 면을 알아서 찾아요 · 여기선 맞춘 뒤 화면을 탭',
+    tip: '두 손가락으로 벌리거나 모으면 크기 조절',
+  },
+  realign: {
+    main: '나루 자리를 다시 화면 가운데에 맞추고 탭하세요',
+    sub: '글래스에서는 공간에 고정돼요 · 여기선 화면이 틀어지면 이렇게 다시 맞춰요',
+    tip: '두 손가락으로 크기 조절',
+  },
+  naru: {
+    tag: 'v1 테스트 · 바라보면 바로 점화로 넘어가요',
+    main: '나루 — 다른 혼자들의 온기가 모이는 곳이에요',
+    sub: '글래스에서는 바라보면 · 여기선 나루를 화면 가운데에 1초',
+  },
+  ignite: {
+    main: '내 불씨가 나비가 되어 곁으로 날아갔어요',
+    sub: '글래스에서는 고개를 살짝 들면 · 여기선 폰을 왼쪽 위로',
+  },
+  igniteLook: {
+    main: '내 나비를 찾아 바라보세요',
+    sub: '글래스에서는 고개를 살짝 들면 · 여기선 폰을 왼쪽 위로',
+  },
+};
+
+function hintFor(stage) {
+  if (S.aligning) return HINTS.realign;
+  if (stage === 'ignite') return S.flyArrived ? HINTS.igniteLook : HINTS.ignite;
+  if (stage === 'found') {
+    return {
+      tag: 'v1은 여기까지 · 다음 버전에 Glow·Tide·Alongside가 이어져요',
+      main: '집중하는 동안 내 나비는 시야 위쪽에 머물러요',
+      sub: '글래스에서는 고개를 내리면 비켜나요 · 여기선 폰을 다시 책상 쪽으로',
+      actions: [{ label: '처음부터', onClick: resetFlow }],
+    };
+  }
+  return HINTS[stage] || { main: '', sub: '' };
+}
+
+function go(stage) {
+  S.stage = stage;
+  S.stageT = 0;
+  S.gaze = { key: null, t: 0 };
+  ui.setGaze(0);
+  if (stage === 'place') {
+    S.placed = false;
+    naru.group.visible = true;
+    naru.setOpacity(0.45);
+    reticle.group.visible = true;
+  }
+  if (stage === 'ignite') startIgnite();
+  ui.setHint(hintFor(stage));
+}
+
+function resetFlow() {
+  fly.group.visible = false;
+  S.ignite = null; S.flyArrived = false; S.aligning = false;
+  naru.light = 0;
+  ui.realign.hidden = true;
+  go('place');
+}
+
+// ── 놓기 / 다시 맞추기 ──
+function placeNaru() {
+  updateAim();
+  naru.group.position.copy(aim.pos);
+  S.baseYaw = yawOf(camForward());
+  reticle.group.visible = false;
+  naru.setOpacity(1);
+  S.placed = true;
+  ui.realign.hidden = false;
+  if (S.aligning) {
+    S.aligning = false;
+    if (S.ignite && S.ignite.done) fly.group.position.copy(flyAnchor());
+    ui.setHint(hintFor(S.stage));
+  } else {
+    go('naru');
+  }
+}
+function startRealign() {
+  if (S.stage === 'start') return;
+  S.aligning = true;
+  reticle.group.visible = true;
+  naru.setOpacity(0.45);
+  ui.setHint(hintFor(S.stage));
+}
+ui.realign.addEventListener('click', (e) => { e.stopPropagation(); startRealign(); });
+
+function flyAnchor(out = new THREE.Vector3()) {
+  return dirFrom(S.baseYaw + CFG.flyYaw, CFG.flyPitch, out).multiplyScalar(CFG.flyDist);
+}
+
+// ── 점화: 불씨 → 나비 → 왼쪽 위로 ──
+function startIgnite() {
+  const from = naru.waterWorld(new THREE.Vector3()).add(new THREE.Vector3(0, 0.025 * S.naruScale, 0));
+  const to = flyAnchor();
+  const c1 = from.clone().add(new THREE.Vector3(0, 0.28, 0));
+  const c2 = to.clone().lerp(from, 0.25).add(new THREE.Vector3(0, -0.06, 0));
+  S.ignite = { t: 0, from, to, c1, c2, done: false };
+  S.flyArrived = false;
+  fly.group.visible = true;
+  fly.group.position.copy(from);
+  fly.size = 0.01;
+}
+const _b = new THREE.Vector3();
+function bezier(p0, p1, p2, p3, t, out) {
+  const u = 1 - t;
+  return out.set(0, 0, 0)
+    .addScaledVector(p0, u * u * u).addScaledVector(p1, 3 * u * u * t)
+    .addScaledVector(p2, 3 * u * t * t).addScaledVector(p3, t * t * t);
+}
+const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+function updateIgnite(dt) {
+  const I = S.ignite;
+  if (!I || I.done) return;
+  I.t += dt;
+  const BIRTH = 0.9, FLY = 2.6;
+  if (I.t < BIRTH) {
+    const k = easeOut(I.t / BIRTH);
+    fly.size = 0.65 * k;
+    fly.group.position.copy(I.from);
+    naru.light = Math.sin(Math.min(1, I.t / BIRTH) * Math.PI) * 1.0;
+  } else {
+    const k = Math.min(1, (I.t - BIRTH) / FLY);
+    const e = easeInOut(k);
+    bezier(I.from, I.c1, I.c2, I.to, e, _b);
+    fly.group.position.copy(_b);
+    fly.size = 0.65 + (1.25 - 0.65) * e;
+    naru.light = Math.max(0, naru.light - dt * 1.5);
+    if (k < 0.97) trail.emit(_b, 0.03 + 0.02 * (1 - k));
+    if (k >= 1) {
+      I.done = true;
+      S.flyArrived = true;
+      fly.group.position.copy(I.to);
+      ui.setHint(hintFor('ignite'));
+    }
+  }
+}
+
+// ── 바라보기: 화면 중앙에 1초 ──
+const _tp = new THREE.Vector3();
+function gazeTargets() {
+  if (S.aligning || S.stageT < 2.0) return [];
+  if (S.stage === 'naru') {
+    // 나루 전체(대~입구) 어디를 겨눠도 되게: 중간 높이 기준 + 보이는 크기만큼 반경
+    const mid = naru.group.localToWorld(_tp.set(0, 0.065, 0)).clone();
+    const r = Math.max(8 * DEG, Math.atan2(0.095 * S.naruScale, mid.length()));
+    return [{ key: 'naru', pos: mid, radius: r, obj: naru, onSelect: () => go('ignite') }];
+  }
+  if (S.stage === 'ignite' && S.flyArrived) {
+    return [{ key: 'fly', pos: fly.group.position.clone(), radius: 9 * DEG, obj: fly, onSelect: () => go('found') }];
+  }
+  return [];
+}
+function updateGaze(dt) {
+  const f = camForward(new THREE.Vector3());
+  let hit = null;
+  for (const tg of gazeTargets()) {
+    const ang = f.angleTo(tg.pos.clone().sub(camera.position).normalize());
+    if (ang < tg.radius) { hit = tg; break; }
+  }
+  for (const o of [naru, fly]) o.hover = THREE.MathUtils.lerp(o.hover, hit && hit.obj === o ? 1 : 0, 0.15);
+  if (hit) {
+    if (S.gaze.key !== hit.key) S.gaze = { key: hit.key, t: 0 };
+    S.gaze.t += dt;
+    ui.setGaze(S.gaze.t / CFG.gazeTime);
+    if (S.gaze.t >= CFG.gazeTime) {
+      S.gaze = { key: null, t: 0 };
+      ui.setGaze(0);
+      hit.onSelect();
+    }
+  } else {
+    S.gaze.t = Math.max(0, S.gaze.t - dt * 2.5);
+    if (S.gaze.t === 0) S.gaze.key = null;
+    ui.setGaze(S.gaze.t / CFG.gazeTime);
+  }
+}
+
+// ── 입력 ──
+look.onTap = () => {
+  if (S.stage === 'place' || S.aligning) placeNaru();
+};
+look.onPinchStart = () => { S.pinchFrom = S.naruScale; };
+look.onPinch = (ratio) => {
+  if (S.stage === 'place' || S.aligning) {
+    S.naruScale = THREE.MathUtils.clamp(S.pinchFrom * ratio, 0.5, 2.2);
+  }
+};
+look.onWheel = (dy) => {
+  if (S.stage === 'place' || S.aligning) {
+    S.naruScale = THREE.MathUtils.clamp(S.naruScale * Math.exp(-dy * 0.0015), 0.5, 2.2);
+  }
+};
+window.addEventListener('keydown', (e) => {
+  if (S.stage === 'start') return;
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); look.onTap(); }
+  if (e.key === 'r' || e.key === 'R') startRealign();
+  if (e.key === '+' || e.key === '=') look.onWheel(-120);
+  if (e.key === '-') look.onWheel(120);
+});
+
+// ── 시작 ──
+const coarse = window.matchMedia('(pointer: coarse)').matches;
+if (!coarse && CFG.forceMode !== 'phone') {
+  document.getElementById('startFine').textContent = '노트북: 드래그로 둘러보기 · 클릭 = 탭 · 휠 = 크기 · R = 다시 맞추기';
+}
+ui.startBtn.addEventListener('click', async () => {
+  ui.startBtn.disabled = true;
+  mode = CFG.forceMode || (coarse ? 'phone' : 'laptop');
+  if (mode === 'phone') {
+    const oriP = look.requestGyro();          // iOS: 탭 안에서 바로 요청
+    camActive = await startCamera();
+    const ori = await oriP;
+    const gyroOk = await look.waitForData(ori === 'granted' ? 2000 : 1200);
+    look.setMode(gyroOk ? 'gyro' : 'drag');
+    if (!camActive) document.body.classList.add('nocam');
+    if (!gyroOk) look.setView(0, -0.55);
+    if (!camActive && !gyroOk) ui.toast('카메라·동작 센서를 쓸 수 없어요 · 화면을 끌어서 둘러보세요', 4200);
+    else if (!camActive) ui.toast('카메라를 쓸 수 없어 배경 없이 진행해요', 3600);
+    else if (!gyroOk) ui.toast('동작 센서를 쓸 수 없어요 · 화면을 끌어서 둘러보세요', 3600);
+  } else {
+    document.body.classList.add('laptop');
+    look.setMode('drag');
+    look.setView(0, -0.55);
+    scene.add(makeLaptopDesk(CFG.deskH));
+  }
+  updateFov();
+  ui.hideStart();
+  ui.setAim(true);
+  go('place');
+});
+
+// ── 루프 ──
+let last = performance.now();
+let fpsAcc = 0, fpsN = 0, fps = 0;
+function frame() {
+  const now = performance.now();
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  S.t += dt;
+  S.stageT += dt;
+  look.update();
+  camera.updateMatrixWorld();
+
+  if (S.stage !== 'start') {
+    if (S.stage === 'place' || S.aligning) {
+      updateAim();
+      naru.group.position.copy(aim.pos);
+      reticle.group.position.set(aim.pos.x, aim.pos.y + 0.0008, aim.pos.z);
+      reticle.update(S.t, S.naruScale, aim.tooFlat);
+      ui.setTip(aim.tooFlat ? '조금 더 아래, 책상 쪽으로 겨눠 주세요' : (S.aligning ? HINTS.realign.tip : HINTS.place.tip));
+    }
+    naru.setScale(S.naruScale);
+    naru.update(S.t, dt);
+    updateIgnite(dt);
+    if (fly.group.visible) fly.update(S.t, camera.position);
+    trail.update(dt);
+    updateGaze(dt);
+  }
+
+  renderer.render(scene, camera);
+
+  if (CFG.debug) {
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc > 0.5) { fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
+    const o = look.ori, f = camForward(new THREE.Vector3());
+    ui.debug.textContent =
+      `${VERSION} ${mode}/${look.mode} cam:${camActive ? video.videoWidth + 'x' + video.videoHeight : 'off'}\n` +
+      `fov ${camera.fov.toFixed(1)}  fps ${fps}\n` +
+      `a ${o.a.toFixed(0)} b ${o.b.toFixed(0)} g ${o.g.toFixed(0)}\n` +
+      `yaw ${(yawOf(f) / DEG).toFixed(0)} pitch ${(Math.asin(f.y) / DEG).toFixed(0)} base ${(S.baseYaw / DEG).toFixed(0)}\n` +
+      `stage ${S.stage}${S.aligning ? '+align' : ''} scale ${S.naruScale.toFixed(2)}`;
+  }
+  requestAnimationFrame(frame);
+}
+if (CFG.debug) { ui.debug.hidden = false; window.__app = { look, S, camera }; }
+requestAnimationFrame(frame);

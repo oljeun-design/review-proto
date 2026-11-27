@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#002941">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>I'llsle · 글래스 시야 시뮬레이션</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css?v=1">
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
+</head>
+<body>
+  <!-- 배경: 폰 = 후면 카메라 / 노트북 = 가상 방 -->
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="roombg"></div>
+
+  <!-- 3D (글래스 프레임 안쪽만 보이게 잘림) -->
+  <canvas id="gl"></canvas>
+
+  <!-- 손가락 입력 받는 층 -->
+  <div id="touch"></div>
+
+  <!-- 글래스 시야 프레임 -->
+  <div id="frame"></div>
+  <div id="topbar">
+    <span class="sim-label"><i></i>글래스 시야 시뮬레이션</span>
+    <button id="realign" type="button" hidden>다시 맞추기</button>
+  </div>
+
+  <!-- 화면 중앙: 겨눔점 + 바라보기 링 -->
+  <div id="aim"></div>
+  <svg id="gaze" viewBox="0 0 64 64" aria-hidden="true">
+    <circle class="track" cx="32" cy="32" r="24"/>
+    <circle class="prog" cx="32" cy="32" r="24"/>
+  </svg>
+
+  <!-- 하단 두 줄 안내 -->
+  <div id="hint">
+    <div class="tip" hidden></div>
+    <div class="tag" hidden></div>
+    <p class="main"></p>
+    <p class="sub"></p>
+    <div class="actions"></div>
+  </div>
+
+  <!-- 시작 화면 -->
+  <section id="start">
+    <div class="start-inner">
+      <p class="brand">I'llsle</p>
+      <h1>퇴근 후, 책상 앞.<br>하려던 일이 손에 안 잡히는 저녁이에요.</h1>
+      <p class="start-sub"><b>글래스 시야 시뮬레이션</b> · 의자에 앉은 채로 폰만 천천히 돌려 보세요</p>
+      <button id="startBtn" type="button">시작하기</button>
+      <p class="fine" id="startFine">카메라·동작 센서 권한을 물어봐요. 화면은 저장되지 않아요.</p>
+    </div>
+  </section>
+
+  <div id="toast" role="status"></div>
+  <pre id="debug" hidden></pre>
+
+  <script type="module" src="js/main.js?v=1"></script>
+</body>
+</html>
