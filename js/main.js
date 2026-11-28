@@ -1,10 +1,10 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=1';
-import { Naru, Butterfly, Trail, Reticle, makeLaptopDesk } from './scene.js?v=1';
-import { ui } from './ui.js?v=1';
+import { Look } from './look.js?v=2';
+import { Naru, Butterfly, VideoButterfly, Trail, Reticle, makeLaptopDesk } from './scene.js?v=2';
+import { ui } from './ui.js?v=2';
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -30,7 +30,8 @@ camera.position.set(0, 0, 0);
 
 const look = new Look(document.getElementById('touch'), camera);
 const naru = new Naru();
-const fly = new Butterfly();
+// 내 나비: 블렌더 렌더 반복 영상 (?fly=temp 이면 임시 3D 나비)
+const fly = Q.get('fly') === 'temp' ? new Butterfly() : new VideoButterfly('assets/bf_loop_1.0.mp4');
 const trail = new Trail(scene);
 const reticle = new Reticle();
 scene.add(naru.group, fly.group, reticle.group);
@@ -224,6 +225,8 @@ function bezier(p0, p1, p2, p3, t, out) {
     .addScaledVector(p0, u * u * u).addScaledVector(p1, 3 * u * u * t)
     .addScaledVector(p2, 3 * u * t * t).addScaledVector(p3, t * t * t);
 }
+const FLY_S0 = fly instanceof VideoButterfly ? 0.55 : 0.65;
+const FLY_S1 = fly instanceof VideoButterfly ? 1.0 : 1.25;
 const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const easeOut = (x) => 1 - Math.pow(1 - x, 3);
 function updateIgnite(dt) {
@@ -233,7 +236,7 @@ function updateIgnite(dt) {
   const BIRTH = 0.9, FLY = 2.6;
   if (I.t < BIRTH) {
     const k = easeOut(I.t / BIRTH);
-    fly.size = 0.65 * k;
+    fly.size = FLY_S0 * k;
     fly.group.position.copy(I.from);
     naru.light = Math.sin(Math.min(1, I.t / BIRTH) * Math.PI) * 1.0;
   } else {
@@ -241,7 +244,7 @@ function updateIgnite(dt) {
     const e = easeInOut(k);
     bezier(I.from, I.c1, I.c2, I.to, e, _b);
     fly.group.position.copy(_b);
-    fly.size = 0.65 + (1.25 - 0.65) * e;
+    fly.size = FLY_S0 + (FLY_S1 - FLY_S0) * e;
     naru.light = Math.max(0, naru.light - dt * 1.5);
     if (k < 0.97) trail.emit(_b, 0.03 + 0.02 * (1 - k));
     if (k >= 1) {
@@ -322,6 +325,7 @@ if (!coarse && CFG.forceMode !== 'phone') {
 }
 ui.startBtn.addEventListener('click', async () => {
   ui.startBtn.disabled = true;
+  if (fly.play) fly.play();                    // iOS: 탭 안에서 영상 재생 시작
   mode = CFG.forceMode || (coarse ? 'phone' : 'laptop');
   if (mode === 'phone') {
     const oriP = look.requestGyro();          // iOS: 탭 안에서 바로 요청

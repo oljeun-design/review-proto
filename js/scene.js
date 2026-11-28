@@ -321,3 +321,60 @@ export function makeLaptopDesk(deskH) {
   desk.renderOrder = -1;
   return desk;
 }
+
+// ── 블렌더 렌더 반복 영상을 붙인 평면 (검정 바탕 렌더 → '더하기 + 뒤 어둡게' 합성) ──
+// 앉은 자리에서 고개만 돌리는 체험(3DoF)이라 보는 각도가 거의 같음 → 렌더 각도에서 본 모습 그대로 보여도 됨
+// 합성: 화면 = 그래픽 + 카메라 영상 × (1 - 가림판). 가림판은 그래픽 밝기에서 뽑음 (P1 합성의 '가림판 80%'와 같은 역할)
+const VSPRITE_FS = /* glsl */`
+  uniform sampler2D uMap; uniform float uOpacity; uniform float uGain; uniform float uDim;
+  varying vec2 vUv;
+  void main(){
+    vec3 c = texture2D(uMap, vUv).rgb;
+    c = max(c - 0.03, 0.0) / 0.97;                       // 영상 압축으로 뜬 검정 바닥 정리
+    float lum = max(max(c.r, c.g), c.b);
+    float matte = smoothstep(0.0, 0.55, lum) * uDim;     // 뒤를 어둡게 하는 정도
+    gl_FragColor = vec4(c * uGain * uOpacity, matte * uOpacity);   // 미리 곱한 알파: 더하기 + 어둡게
+  }`;
+
+export class VideoSprite {
+  constructor(src, worldSize, { gain = 1.0, dim = 0.8 } = {}) {
+    const v = document.createElement('video');
+    v.src = src; v.loop = true; v.muted = true; v.playsInline = true;
+    v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.crossOrigin = 'anonymous';
+    this.video = v;
+    const tex = new THREE.VideoTexture(v);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+    this.u = { uMap: { value: tex }, uOpacity: { value: 1 }, uGain: { value: gain }, uDim: { value: dim } };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.u, vertexShader: UV_VS, fragmentShader: VSPRITE_FS,
+      transparent: true, depthWrite: false, depthTest: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);
+    this.mesh.renderOrder = 9;
+    this.ready = false;
+    v.addEventListener('playing', () => { this.ready = true; });
+  }
+  play() { return this.video.play().catch(() => {}); }
+}
+
+// 내 나비 — 블렌더 확정본(P1 앵커 나비: 측면 -60°, 속날개, 분홍 심지)을 30° 올려본 각도로 렌더한 4초 반복
+export class VideoButterfly {
+  constructor(src) {
+    this.group = new THREE.Group();
+    // 렌더 화면 한 변 = 몸체 0.115m × 2.6 (P1 실제 크기). 앵커 거리 0.9m에서 P1(1.25m)과 같은 크기로 보이게 줄임
+    this.sprite = new VideoSprite(src, 0.115 * 2.6 * (0.9 / 1.25));
+    this.group.add(this.sprite.mesh);
+    this.hover = 0; this.size = 1;
+    this.group.visible = false;
+  }
+  play() { return this.sprite.play(); }
+  update(t, camPos) {
+    this.group.lookAt(camPos);                  // 평면이 항상 눈을 향함
+    this.group.position.y += 0;                 // 둥실거림은 렌더에 이미 들어 있음
+    this.group.scale.setScalar(Math.max(0.001, this.size * (1 + 0.08 * this.hover)));
+    this.sprite.u.uGain.value = 1 + 0.25 * this.hover;
+  }
+}
