@@ -337,9 +337,9 @@ const VSPRITE_FS = /* glsl */`
   }`;
 
 export class VideoSprite {
-  constructor(src, worldSize, { gain = 1.0, dim = 0.8 } = {}) {
+  constructor(src, w, h, { gain = 1.0, dim = 0.8, loop = true } = {}) {
     const v = document.createElement('video');
-    v.src = src; v.loop = true; v.muted = true; v.playsInline = true;
+    v.src = src; v.loop = loop; v.muted = true; v.playsInline = true;
     v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.crossOrigin = 'anonymous';
     this.video = v;
     const tex = new THREE.VideoTexture(v);
@@ -352,29 +352,88 @@ export class VideoSprite {
       blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     this.mesh.renderOrder = 9;
-    this.ready = false;
-    v.addEventListener('playing', () => { this.ready = true; });
   }
   play() { return this.video.play().catch(() => {}); }
 }
 
 // 내 나비 — 블렌더 확정본(P1 앵커 나비: 측면 -60°, 속날개, 분홍 심지)을 30° 올려본 각도로 렌더한 4초 반복
+// 1.1 렌더: 몸체가 화면의 1/2.2. 크기 = P1 실제 크기(1.25m에서 몸 0.115m)를 앵커 거리 0.9m로 옮긴 뒤 ×4 (11/28 사용자: 4배)
+export const FLY_PLANE = 0.115 * 2.2 * (0.9 / 1.25) * 4;
 export class VideoButterfly {
   constructor(src) {
     this.group = new THREE.Group();
-    // 렌더 화면 한 변 = 몸체 0.115m × 2.6 (P1 실제 크기). 앵커 거리 0.9m에서 P1(1.25m)과 같은 크기로 보이게 줄임
-    this.sprite = new VideoSprite(src, 0.115 * 2.6 * (0.9 / 1.25));
+    this.sprite = new VideoSprite(src, FLY_PLANE, FLY_PLANE);
     this.group.add(this.sprite.mesh);
     this.hover = 0; this.size = 1;
     this.group.visible = false;
   }
   play() { return this.sprite.play(); }
   update(t, camPos) {
-    this.group.lookAt(camPos);                  // 평면이 항상 눈을 향함
-    this.group.position.y += 0;                 // 둥실거림은 렌더에 이미 들어 있음
-    this.group.scale.setScalar(Math.max(0.001, this.size * (1 + 0.08 * this.hover)));
+    this.group.lookAt(camPos);                  // 평면이 항상 눈을 향함 (둥실거림은 렌더에 들어 있음)
+    this.group.scale.setScalar(Math.max(0.001, this.size * (1 + 0.06 * this.hover)));
     this.sprite.u.uGain.value = 1 + 0.25 * this.hover;
+  }
+}
+
+// 나루 — 블렌더 확정본(P1 2.1 나루: 잔불 · 별 반짝임 · 물결 · 나루대 · 스노우볼 4 · 나비 파티클)
+//   idle = 비활성(잔불 + 반짝임), open = 활성화되는 과정(한 번), loop = 활성 상태
+//   렌더 카메라: 35° 내려봄, 웹 기준 거리 0.6m. 화면 중심 = 활성 상태에서 올라온 잔불 자리
+export const NARU_CAM = {
+  width: 0.5772, height: 0.4329, centerUp: 0.026,   // 비활성 잔불(수면 = 책상 면)이 화면 중심보다 0.026m 아래
+  uv: { ball: [0.5, 0.5], focus: [0.321, 0.3124], move: [0.6092, 0.5515], breath: [0.5954, 0.2383], eat: [0.4397, 0.599] },
+};
+export const CATEGORY_NAME = { focus: '집중하기', move: '몸 움직이기', breath: '숨 고르기', eat: '챙겨 먹기' };
+export class NaruVideo {
+  constructor(srcs) {
+    this.group = new THREE.Group();      // 책상 면 위 한 점 + 크기
+    this.holder = new THREE.Group();     // 눈을 향하는 평면들
+    this.holder.position.y = NARU_CAM.centerUp;
+    this.group.add(this.holder);
+    const W = NARU_CAM.width, H = NARU_CAM.height;
+    this.sp = {
+      idle: new VideoSprite(srcs.idle, W, H),
+      open: new VideoSprite(srcs.open, W, H, { loop: false }),
+      loop: new VideoSprite(srcs.loop, W, H),
+    };
+    for (const k in this.sp) this.holder.add(this.sp[k].mesh);
+    this.state = 'idle';
+    this.opacity = 1; this.scale = 1; this.hover = 0; this.light = 0;
+    this.onOpened = null;
+    this.sp.open.video.addEventListener('ended', () => {
+      this.setState('loop');
+      this.onOpened && this.onOpened();
+    });
+    this.setState('idle');
+  }
+  prime() { for (const k in this.sp) { const v = this.sp[k].video; v.play().then(() => { if (k !== this.state) v.pause(); }).catch(() => {}); } }
+  setState(s) {
+    this.state = s;
+    for (const k in this.sp) this.sp[k].mesh.visible = (k === s);
+    const v = this.sp[s].video;
+    if (s === 'open') { v.currentTime = 0; v.playbackRate = 1.25; }
+    if (s === 'loop') v.currentTime = 0;
+    v.play().catch(() => {});
+    for (const k in this.sp) if (k !== s) this.sp[k].video.pause();
+  }
+  setOpacity(o) { this.opacity = o; }
+  setScale(s) { this.scale = s; }
+  update(t, dt, camPos) {
+    this.group.scale.setScalar(this.scale);
+    this.holder.lookAt(camPos);
+    for (const k in this.sp) this.sp[k].u.uOpacity.value = this.opacity;
+    this.sp[this.state].u.uGain.value = 1 + 0.15 * this.hover;
+  }
+  // 렌더 화면의 uv(0~1, y 위쪽 +) → 공간 위치
+  uvWorld(name, out = new THREE.Vector3()) {
+    const [u, v] = NARU_CAM.uv[name];
+    out.set((u - 0.5) * NARU_CAM.width, (v - 0.5) * NARU_CAM.height, 0);
+    return this.holder.localToWorld(out);
+  }
+  // 비활성 상태의 잔불(수면에 반쯤 잠김) — 책상 면 높이
+  emberWorld(out = new THREE.Vector3()) {
+    out.set(0, -NARU_CAM.centerUp, 0);
+    return this.holder.localToWorld(out);
   }
 }

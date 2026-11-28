@@ -1,10 +1,10 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=2';
-import { Naru, Butterfly, VideoButterfly, Trail, Reticle, makeLaptopDesk } from './scene.js?v=2';
-import { ui } from './ui.js?v=2';
+import { Look } from './look.js?v=3';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, Trail, Reticle, makeLaptopDesk } from './scene.js?v=3';
+import { ui } from './ui.js?v=3';
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -29,9 +29,13 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.02, 30);
 camera.position.set(0, 0, 0);
 
 const look = new Look(document.getElementById('touch'), camera);
-const naru = new Naru();
-// 내 나비: 블렌더 렌더 반복 영상 (?fly=temp 이면 임시 3D 나비)
-const fly = Q.get('fly') === 'temp' ? new Butterfly() : new VideoButterfly('assets/bf_loop_1.0.mp4');
+// 나루·내 나비: 블렌더 확정본 렌더 영상 (맥 illside_comp/proto_web/ 의 스크립트로 렌더)
+const naru = new NaruVideo({
+  idle: 'assets/naru_idle_1.0.mp4',   // 비활성: 잔불 + 반짝임
+  open: 'assets/naru_open_1.0.mp4',   // 활성화되는 과정
+  loop: 'assets/naru_loop_1.0.mp4',   // 활성: 나루대 · 스노우볼 4 · 나비 파티클
+});
+const fly = new VideoButterfly('assets/bf_loop_1.1.mp4');
 const trail = new Trail(scene);
 const reticle = new Reticle();
 scene.add(naru.group, fly.group, reticle.group);
@@ -115,7 +119,7 @@ const S = {
 
 const HINTS = {
   place: {
-    main: '책상 위, 나루를 둘 곳을 화면 가운데에 맞춰 주세요',
+    main: '책상 위 빈 곳 한 점을 화면 가운데에 맞춰 주세요',
     sub: '글래스에서는 책상 면을 알아서 찾아요 · 여기선 맞춘 뒤 화면을 탭',
     tip: '두 손가락으로 벌리거나 모으면 크기 조절',
   },
@@ -124,10 +128,17 @@ const HINTS = {
     sub: '글래스에서는 공간에 고정돼요 · 여기선 화면이 틀어지면 이렇게 다시 맞춰요',
     tip: '두 손가락으로 크기 조절',
   },
-  naru: {
-    tag: 'v1 테스트 · 바라보면 바로 점화로 넘어가요',
-    main: '나루 — 다른 혼자들의 온기가 모이는 곳이에요',
-    sub: '글래스에서는 바라보면 · 여기선 나루를 화면 가운데에 1초',
+  glow: {
+    main: '잔불 — 근처에서 지금 무언가를 하는 사람들의 온기예요',
+    sub: '글래스에서는 바라보면 · 여기선 잔불을 화면 가운데에 1초',
+  },
+  opening: {
+    main: '나루가 열려요',
+    sub: '사람들이 지금 하고 있는 일들이 떠올라요',
+  },
+  tide: {
+    main: '나루 — 지금 다른 혼자들이 하고 있는 일이에요',
+    sub: "글래스에서는 바라보면 · 여기선 '집중하기'를 화면 가운데에 1초",
   },
   ignite: {
     main: '내 불씨가 나비가 되어 곁으로 날아갔어요',
@@ -144,7 +155,7 @@ function hintFor(stage) {
   if (stage === 'ignite') return S.flyArrived ? HINTS.igniteLook : HINTS.ignite;
   if (stage === 'found') {
     return {
-      tag: 'v1은 여기까지 · 다음 버전에 Glow·Tide·Alongside가 이어져요',
+      tag: '여기까지 · 다음 버전에 시간 경과 · Alongside · Release · Trace가 이어져요',
       main: '집중하는 동안 내 나비는 시야 위쪽에 머물러요',
       sub: '글래스에서는 고개를 내리면 비켜나요 · 여기선 폰을 다시 책상 쪽으로',
       actions: [{ label: '처음부터', onClick: resetFlow }],
@@ -161,9 +172,11 @@ function go(stage) {
   if (stage === 'place') {
     S.placed = false;
     naru.group.visible = true;
+    naru.setState('idle');
     naru.setOpacity(0.45);
     reticle.group.visible = true;
   }
+  if (stage === 'opening') naru.setState('open');
   if (stage === 'ignite') startIgnite();
   ui.setHint(hintFor(stage));
 }
@@ -171,7 +184,6 @@ function go(stage) {
 function resetFlow() {
   fly.group.visible = false;
   S.ignite = null; S.flyArrived = false; S.aligning = false;
-  naru.light = 0;
   ui.realign.hidden = true;
   go('place');
 }
@@ -190,7 +202,7 @@ function placeNaru() {
     if (S.ignite && S.ignite.done) fly.group.position.copy(flyAnchor());
     ui.setHint(hintFor(S.stage));
   } else {
-    go('naru');
+    go('glow');
   }
 }
 function startRealign() {
@@ -200,6 +212,7 @@ function startRealign() {
   naru.setOpacity(0.45);
   ui.setHint(hintFor(S.stage));
 }
+naru.onOpened = () => { if (S.stage === 'opening') go('tide'); };
 ui.realign.addEventListener('click', (e) => { e.stopPropagation(); startRealign(); });
 
 function flyAnchor(out = new THREE.Vector3()) {
@@ -208,7 +221,7 @@ function flyAnchor(out = new THREE.Vector3()) {
 
 // ── 점화: 불씨 → 나비 → 왼쪽 위로 ──
 function startIgnite() {
-  const from = naru.waterWorld(new THREE.Vector3()).add(new THREE.Vector3(0, 0.025 * S.naruScale, 0));
+  const from = naru.uvWorld('focus', new THREE.Vector3()).add(new THREE.Vector3(0, 0.03 * S.naruScale, 0));   // 집중하기 스노우볼에서 피어남
   const to = flyAnchor();
   const c1 = from.clone().add(new THREE.Vector3(0, 0.28, 0));
   const c2 = to.clone().lerp(from, 0.25).add(new THREE.Vector3(0, -0.06, 0));
@@ -225,8 +238,7 @@ function bezier(p0, p1, p2, p3, t, out) {
     .addScaledVector(p0, u * u * u).addScaledVector(p1, 3 * u * u * t)
     .addScaledVector(p2, 3 * u * t * t).addScaledVector(p3, t * t * t);
 }
-const FLY_S0 = fly instanceof VideoButterfly ? 0.55 : 0.65;
-const FLY_S1 = fly instanceof VideoButterfly ? 1.0 : 1.25;
+const FLY_S0 = 0.22, FLY_S1 = 1.0;   // 스노우볼 곁에서 작게 피어나 앵커 자리에서 제 크기
 const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const easeOut = (x) => 1 - Math.pow(1 - x, 3);
 function updateIgnite(dt) {
@@ -238,14 +250,12 @@ function updateIgnite(dt) {
     const k = easeOut(I.t / BIRTH);
     fly.size = FLY_S0 * k;
     fly.group.position.copy(I.from);
-    naru.light = Math.sin(Math.min(1, I.t / BIRTH) * Math.PI) * 1.0;
   } else {
     const k = Math.min(1, (I.t - BIRTH) / FLY);
     const e = easeInOut(k);
     bezier(I.from, I.c1, I.c2, I.to, e, _b);
     fly.group.position.copy(_b);
     fly.size = FLY_S0 + (FLY_S1 - FLY_S0) * e;
-    naru.light = Math.max(0, naru.light - dt * 1.5);
     if (k < 0.97) trail.emit(_b, 0.03 + 0.02 * (1 - k));
     if (k >= 1) {
       I.done = true;
@@ -259,12 +269,17 @@ function updateIgnite(dt) {
 // ── 바라보기: 화면 중앙에 1초 ──
 const _tp = new THREE.Vector3();
 function gazeTargets() {
-  if (S.aligning || S.stageT < 2.0) return [];
-  if (S.stage === 'naru') {
-    // 나루 전체(대~입구) 어디를 겨눠도 되게: 중간 높이 기준 + 보이는 크기만큼 반경
-    const mid = naru.group.localToWorld(_tp.set(0, 0.065, 0)).clone();
-    const r = Math.max(8 * DEG, Math.atan2(0.095 * S.naruScale, mid.length()));
-    return [{ key: 'naru', pos: mid, radius: r, obj: naru, onSelect: () => go('ignite') }];
+  if (S.aligning || S.stageT < (S.stage === 'glow' ? 3.0 : 2.0)) return [];   // 안내를 읽을 틈
+  const r = (m) => Math.max(5 * DEG, Math.atan2(m * S.naruScale, camera.position.distanceTo(naru.group.position)));
+  if (S.stage === 'glow') {
+    return [{ key: 'ember', pos: naru.emberWorld(_tp).clone(), radius: r(0.05), obj: naru, onSelect: () => go('opening') }];
+  }
+  if (S.stage === 'tide') {
+    // 카테고리 이름은 시선이 머문 것만 표시. 이번 체험은 '집중하기'로 진행
+    return ['focus', 'move', 'breath', 'eat'].map((k) => ({
+      key: k, pos: naru.uvWorld(k, _tp).clone(), radius: r(0.04), obj: naru, label: CATEGORY_NAME[k],
+      onSelect: k === 'focus' ? () => go('ignite') : null,
+    }));
   }
   if (S.stage === 'ignite' && S.flyArrived) {
     return [{ key: 'fly', pos: fly.group.position.clone(), radius: 9 * DEG, obj: fly, onSelect: () => go('found') }];
@@ -279,6 +294,8 @@ function updateGaze(dt) {
     if (ang < tg.radius) { hit = tg; break; }
   }
   for (const o of [naru, fly]) o.hover = THREE.MathUtils.lerp(o.hover, hit && hit.obj === o ? 1 : 0, 0.15);
+  if (S.stage === 'tide') ui.setTip(hit && hit.label ? (hit.onSelect ? hit.label : hit.label + ' · 이번 체험은 집중하기로 진행해요') : '');
+  if (hit && !hit.onSelect) { S.gaze = { key: null, t: 0 }; ui.setGaze(0); return; }
   if (hit) {
     if (S.gaze.key !== hit.key) S.gaze = { key: hit.key, t: 0 };
     S.gaze.t += dt;
@@ -325,7 +342,7 @@ if (!coarse && CFG.forceMode !== 'phone') {
 }
 ui.startBtn.addEventListener('click', async () => {
   ui.startBtn.disabled = true;
-  if (fly.play) fly.play();                    // iOS: 탭 안에서 영상 재생 시작
+  fly.play(); naru.prime();                   // iOS: 탭 안에서 영상 재생 시작
   mode = CFG.forceMode || (coarse ? 'phone' : 'laptop');
   if (mode === 'phone') {
     const oriP = look.requestGyro();          // iOS: 탭 안에서 바로 요청
@@ -371,7 +388,7 @@ function frame() {
       ui.setTip(aim.tooFlat ? '조금 더 아래, 책상 쪽으로 겨눠 주세요' : (S.aligning ? HINTS.realign.tip : HINTS.place.tip));
     }
     naru.setScale(S.naruScale);
-    naru.update(S.t, dt);
+    naru.update(S.t, dt, camera.position);
     updateIgnite(dt);
     if (fly.group.visible) fly.update(S.t, camera.position);
     trail.update(dt);
@@ -393,5 +410,5 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-if (CFG.debug) { ui.debug.hidden = false; window.__app = { look, S, camera }; }
+if (CFG.debug) { ui.debug.hidden = false; window.__app = { look, S, camera, naru, fly }; }
 requestAnimationFrame(frame);
