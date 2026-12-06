@@ -368,14 +368,21 @@ const FOCUS_FS = /* glsl */`
     gl_FragColor = vec4(c * uGain * a, matte * a);
   }`;
 
+const VIDEO_CACHE = new Map();
 export class VideoSprite {
-  constructor(src, w, h, { gain = 1.0, dim = 0.8, loop = true, fs = VSPRITE_FS, uniforms = {} } = {}) {
-    const v = document.createElement('video');
-    v.src = src; v.loop = loop; v.muted = true; v.playsInline = true;
-    v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.crossOrigin = 'anonymous';
+  constructor(src, w, h, { gain = 1.0, dim = 0.8, loop = true, fs = VSPRITE_FS, uniforms = {}, shared = false } = {}) {
+    // shared: 같은 영상을 여러 평면이 함께 씀(영상 하나만 재생 — 폰 부담을 줄임)
+    const cached = shared && VIDEO_CACHE.get(src);
+    let v, tex;
+    if (cached) { v = cached.v; tex = cached.tex; } else {
+      v = document.createElement('video');
+      v.src = src; v.loop = loop; v.muted = true; v.playsInline = true;
+      v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.crossOrigin = 'anonymous';
+      tex = new THREE.VideoTexture(v);
+      tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+      if (shared) VIDEO_CACHE.set(src, { v, tex });
+    }
     this.video = v;
-    const tex = new THREE.VideoTexture(v);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
     this.u = { uMap: { value: tex }, uOpacity: { value: 1 }, uGain: { value: gain }, uDim: { value: dim }, ...uniforms };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, vertexShader: UV_VS, fragmentShader: fs,

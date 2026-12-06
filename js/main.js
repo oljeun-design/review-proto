@@ -1,11 +1,11 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=6';
-import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=6';
-import { ui } from './ui.js?v=6';
-import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=6';
+import { Look } from './look.js?v=7';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=7';
+import { ui } from './ui.js?v=7';
+import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=7';
 
-const VERSION = 'v6';
+const VERSION = 'v7';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -44,12 +44,21 @@ const reticle = new Reticle();
 scene.add(naru.group, fly.group, reticle.group);
 // ── Stay On: 타인 On (G1 3.0 렌더 — 심지 = 카테고리 색. 같은 카테고리(집중하기)는 가깝고 또렷, 다른 카테고리는 멀고 옅게)
 const wave = new Wave(); scene.add(wave.mesh);
-const PEERS_DEF = [   // yaw +: 왼쪽, 정면 = 나루를 놓은 방향 (내 On 자리 25°·30°는 피함)
+const PEERS_DEF = [   // 사방에(12/07 요청). yaw +: 왼쪽, 정면 = 나루를 놓은 방향, 내 On 자리(25°·30°)는 피함
+  // 같은 카테고리(집중하기, 라벤더 심지) — 가깝고 또렷
   { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -24, pitch: 4, dist: 1.2, phase: 0.0 },
   { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 6, pitch: 9, dist: 1.05, phase: 1.7 },
-  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: 48, pitch: 0, dist: 1.5, phase: 3.1 },
-  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -58, pitch: 13, dist: 2.3, dim: 0.7, phase: 4.4 },
-  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: 70, pitch: 16, dist: 2.7, dim: 0.6, phase: 2.2 },
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: 50, pitch: 2, dist: 1.4, phase: 3.1 },
+  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 105, pitch: 7, dist: 1.3, phase: 0.9 },
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -78, pitch: 10, dist: 1.35, phase: 2.6 },
+  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 165, pitch: 4, dist: 1.5, phase: 4.0 },
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -140, pitch: 6, dist: 1.25, phase: 5.2 },
+  // 다른 카테고리 · 카테고리 없음 — 멀고 옅게
+  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -52, pitch: 15, dist: 2.3, dim: 0.7, phase: 4.4 },
+  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: 75, pitch: 17, dist: 2.7, dim: 0.6, phase: 2.2 },
+  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: 135, pitch: 14, dist: 2.5, dim: 0.7, phase: 1.1 },
+  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: -112, pitch: 19, dist: 2.8, dim: 0.6, phase: 3.7 },
+  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -175, pitch: 12, dist: 2.6, dim: 0.65, phase: 0.4 },
 ];
 const peers = PEERS_DEF.map((d) => new PeerOn(d.src, { pos: new THREE.Vector3(), cat: d.cat, dim: d.dim || 1, phase: d.phase }));
 peers.forEach((p) => scene.add(p.group));
@@ -182,7 +191,7 @@ Object.assign(HINTS, {
   },
   flutter: {
     main: '주변에 같은 일을 하는 On들이 떠올랐어요',
-    sub: '글래스에서는 바라보면 · 여기선 고개를 들어 라벤더빛 On 하나를 화면 가운데에',
+    sub: '글래스에서는 바라보면 · 여기선 고개를 들어 사방을 둘러보고, 라벤더빛 On 하나를 화면 가운데에',
   },
   approach: {
     main: '시선이 닿은 On이 깨어나 곁으로 와요',
@@ -373,7 +382,7 @@ function gazeTargets() {
     return [{ key: 'fly', pos: fly.group.position.clone(), radius: 9 * DEG, obj: fly, onSelect: () => go('found') }];
   }
   if (S.stage === 'cardgaze') {
-    return [{ key: 'peer', pos: peerGaze.group.position.clone(), radius: 10 * DEG, obj: null, onSelect: () => go('card'), dwell: 0.8 }];
+    return [{ key: 'peer', pos: peerGaze.group.position.clone(), radius: 14 * DEG, obj: null, onSelect: () => go('card'), dwell: 0.8 }];
   }
   return [];
 }
@@ -422,9 +431,12 @@ function onFlutterGaze(hit, dt) {
   }
   const vt = peerGaze.time();
   if (vt < GAZE_T.dwell[1]) {
-    pg.lost = hit && hit.peer === pg.peer ? 0 : pg.lost + dt;
+    // 시선이 잠깐 벗어나도 초기화하지 않음 — 머묾을 멈췄다가 다시 닿으면 이어서. 1.5초 넘게 벗어나야 원래대로
+    const on = hit && hit.peer === pg.peer;
+    pg.lost = on ? 0 : pg.lost + dt;
+    if (on) peerGaze.resume(); else peerGaze.pause();
     ui.setGaze(vt / GAZE_T.dwell[1]);
-    if (pg.lost > 0.3) { peerGaze.cancel(); S.pg = null; ui.setGaze(0); }
+    if (pg.lost > 1.5) { peerGaze.cancel(); S.pg = null; ui.setGaze(0); }
     return;
   }
   ui.setGaze(0);
@@ -435,7 +447,8 @@ function onFlutterGaze(hit, dt) {
   go('approach');
 }
 function peerTargets() {
-  return peers.filter((p) => p.state !== 'hidden' && !p.hidden).map((p) => ({ peer: p, pos: p.pos, radius: Math.max(5 * DEG, Math.atan2(0.09, p.pos.length())) }));
+  // 판정 범위를 넉넉히(최소 10°) — 떠다니는 On을 폰으로 쫓기 쉽게. 응시 중인 On(평면이 바뀌어 숨긴 것)도 포함
+  return peers.filter((p) => p.state !== 'hidden' && (!p.hidden || (S.pg && S.pg.peer === p))).map((p) => ({ peer: p, pos: p.pos, radius: Math.max(10 * DEG, Math.atan2(0.16, p.pos.length())) }));
 }
 function updateStayOn(dt) {
   wave.update(dt);
@@ -556,7 +569,7 @@ if (!coarse && CFG.forceMode !== 'phone') {
 ui.startBtn.addEventListener('click', async () => {
   ui.startBtn.disabled = true;
   fly.play(); naru.prime(); peerGaze.prime();   // iOS: 탭 안에서 영상 재생 시작
-  peers.forEach((p) => { const v = p.sprite.video; v.play().then(() => v.pause()).catch(() => {}); });
+  [...new Set(peers.map((p) => p.sprite.video))].forEach((v) => v.play().then(() => v.pause()).catch(() => {}));
   mode = CFG.forceMode || (coarse ? 'phone' : 'laptop');
   if (mode === 'phone') {
     const oriP = look.requestGyro();          // iOS: 탭 안에서 바로 요청

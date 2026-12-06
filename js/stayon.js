@@ -1,7 +1,7 @@
 // Stay On — 타인의 On 불러오기 · 응시 · 다가옴 · 패널 · flit 공감
 // 기준: G1 Stay On 열림 3.0(파동 · 떠오름 · 응시 단계) · G3 flit 2.1(카드 · 하트 호버 · flit 궤적 · 좋아요) — 맥 illside_comp/storyboard
 import * as THREE from 'three';
-import { VideoSprite } from './scene.js?v=6';
+import { VideoSprite } from './scene.js?v=7';
 
 const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const bump = (x, a, b) => { const t = ramp(x, a, b); return Math.sin(Math.PI * t); };
@@ -17,19 +17,20 @@ const WAVE_VS = /* glsl */`
   varying vec3 vW;
   void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const WAVE_FS = /* glsl */`
-  uniform vec2 uC; uniform vec2 uAway; uniform float uR0; uniform float uR1; uniform float uB0; uniform float uB1;
+  uniform vec2 uC; uniform vec2 uAway; uniform vec2 uUser; uniform float uR0; uniform float uR1; uniform float uB0; uniform float uB1;
   varying vec3 vW;
   float ring(float r, float R){ float w = 0.003 + R * 0.006; return exp(-pow((r - R) / w, 2.0)); }
   void main(){
     vec2 d = vW.xz - uC; float r = length(d);
     vec2 n = d / max(r, 1e-4);
-    float away = 0.04 + 0.96 * pow(max(dot(n, uAway), 0.0), 1.1);   // 나에게서 멀어지는 쪽만 보임
+    vec2 du = vW.xz - uUser; vec2 nu = du / max(length(du), 1e-4);
+    float away = 0.04 + 0.96 * pow(max(dot(n, nu), 0.0), 1.1);      // 나에게서 멀어지는 쪽만 보임(사방으로)
     float v = (ring(r, uR0) * uB0 + ring(r, uR1) * uB1) * away;
     gl_FragColor = vec4(vec3(0.90, 0.94, 1.0) * v, 0.0);            // 더하기
   }`;
 export class Wave {
   constructor() {
-    this.u = { uC: { value: new THREE.Vector2() }, uAway: { value: new THREE.Vector2(0, -1) }, uR0: { value: 0 }, uR1: { value: 0 }, uB0: { value: 0 }, uB1: { value: 0 } };
+    this.u = { uC: { value: new THREE.Vector2() }, uAway: { value: new THREE.Vector2(0, -1) }, uUser: { value: new THREE.Vector2(0, 0) }, uR0: { value: 0 }, uR1: { value: 0 }, uB0: { value: 0 }, uB1: { value: 0 } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, vertexShader: WAVE_VS, fragmentShader: WAVE_FS, transparent: true, depthWrite: false, depthTest: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
@@ -68,7 +69,7 @@ export const GAZE_T = { dwell: [0, 28 / FPS], hover: [28 / FPS, 54 / FPS], flash
 export class PeerOn {
   constructor(src, { pos, cat, dim = 1, phase = 0 }) {
     this.group = new THREE.Group();
-    this.sprite = new VideoSprite(src, PEER_PLANE, PEER_PLANE, { dim: 0.8 });
+    this.sprite = new VideoSprite(src, PEER_PLANE, PEER_PLANE, { dim: 0.8, shared: true });
     this.sprite.mesh.renderOrder = 14;
     this.group.add(this.sprite.mesh);
     this.base = pos.clone(); this.cat = cat; this.dimK = dim; this.phase = phase;
@@ -121,11 +122,15 @@ export class PeerGaze {
     this.from.copy(peer.pos); this.group.position.copy(peer.pos); this.k0 = IDLE_K;
     const v = this.gaze.video; v.currentTime = 0; v.playbackRate = 1; v.play().catch(() => {});
     this.group.visible = true; this.gaze.mesh.visible = true; this.lock.mesh.visible = false;
-    peer.sprite.u.uOpacity.value = 0; peer.hidden = true;
+    peer.sprite.u.uOpacity.value = 0; peer.hidden = true; peer.held = peer.state; peer.state = 'held';   // 응시가 시작되면 떠다니기 멈춤(G1)
   }
+  pause() { this.gaze.video.pause(); }
+  resume() { if (this.gaze.video.paused) this.gaze.video.play().catch(() => {}); }
   cancel() {            // 머무는 도중 시선이 떠남 → 원래대로
     if (!this.peer) return;
-    this.gaze.video.pause(); this.group.visible = false; this.peer.hidden = false; this.peer = null; this.phase = 'off';
+    this.gaze.video.pause(); this.group.visible = false; this.peer.hidden = false;
+    if (this.peer.state === 'held') this.peer.state = this.peer.held || 'idle';
+    this.peer = null; this.phase = 'off';
   }
   time() { return this.gaze.video.currentTime || 0; }
   commit(to) {          // 반짝 이후: 다가올 자리
