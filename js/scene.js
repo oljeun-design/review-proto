@@ -336,17 +336,49 @@ const VSPRITE_FS = /* glsl */`
     gl_FragColor = vec4(c * uGain * uOpacity, matte * uOpacity);   // 미리 곱한 알파: 더하기 + 어둡게
   }`;
 
+// 활성 나루(잔불 뺀 반복): 바라보는 스노우볼 자리만 비워 두고(구멍), 그 자리는 '안이 보이는 렌더'가 채움
+const NARU_LOOP_FS = /* glsl */`
+  uniform sampler2D uMap; uniform float uOpacity; uniform float uGain; uniform float uDim;
+  uniform vec4 uHole[4]; uniform float uHoleF[4];
+  varying vec2 vUv;
+  float holeMask(vec4 h){ vec2 l = (vUv - h.xy) / (2.0 * h.zw); return 1.0 - smoothstep(0.32, 0.48, length(l)); }
+  void main(){
+    vec3 c = max(texture2D(uMap, vUv).rgb - 0.03, 0.0) / 0.97;
+    float matte = smoothstep(0.0, 0.55, max(max(c.r, c.g), c.b)) * uDim;
+    float k = 1.0;
+    for (int i = 0; i < 4; i++) k *= 1.0 - uHoleF[i] * holeMask(uHole[i]);
+    gl_FragColor = vec4(c * uGain * uOpacity * k, matte * uOpacity * k);
+  }`;
+
+// 스노우볼 안이 보이는 렌더(INNER=1): 바라보는 정도(uF)에 따라 흐림 → 또렷 + 나타남
+const FOCUS_FS = /* glsl */`
+  uniform sampler2D uMap; uniform float uF; uniform float uOpacity; uniform float uGain; uniform float uDim;
+  varying vec2 vUv;
+  vec3 tap(vec2 o){ return max(texture2D(uMap, vUv + o).rgb - 0.03, 0.0) / 0.97; }
+  void main(){
+    float b = (1.0 - uF) * 0.045;
+    vec3 c = tap(vec2(0.0)) * 2.0;
+    c += tap(vec2(b, 0.0)) + tap(vec2(-b, 0.0)) + tap(vec2(0.0, b)) + tap(vec2(0.0, -b));
+    c += tap(vec2(0.7*b, 0.7*b)) + tap(vec2(-0.7*b, 0.7*b)) + tap(vec2(0.7*b, -0.7*b)) + tap(vec2(-0.7*b, -0.7*b));
+    c += tap(vec2(0.5*b, 0.2*b)) + tap(vec2(-0.2*b, 0.5*b)) + tap(vec2(-0.5*b, -0.2*b)) + tap(vec2(0.2*b, -0.5*b));
+    c /= 14.0;
+    float mask = 1.0 - smoothstep(0.32, 0.48, length(vUv - 0.5));
+    float matte = smoothstep(0.0, 0.55, max(max(c.r, c.g), c.b)) * uDim;
+    float a = smoothstep(0.0, 0.6, uF) * mask * uOpacity;
+    gl_FragColor = vec4(c * uGain * a, matte * a);
+  }`;
+
 export class VideoSprite {
-  constructor(src, w, h, { gain = 1.0, dim = 0.8, loop = true } = {}) {
+  constructor(src, w, h, { gain = 1.0, dim = 0.8, loop = true, fs = VSPRITE_FS, uniforms = {} } = {}) {
     const v = document.createElement('video');
     v.src = src; v.loop = loop; v.muted = true; v.playsInline = true;
     v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.crossOrigin = 'anonymous';
     this.video = v;
     const tex = new THREE.VideoTexture(v);
     tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
-    this.u = { uMap: { value: tex }, uOpacity: { value: 1 }, uGain: { value: gain }, uDim: { value: dim } };
+    this.u = { uMap: { value: tex }, uOpacity: { value: 1 }, uGain: { value: gain }, uDim: { value: dim }, ...uniforms };
     const mat = new THREE.ShaderMaterial({
-      uniforms: this.u, vertexShader: UV_VS, fragmentShader: VSPRITE_FS,
+      uniforms: this.u, vertexShader: UV_VS, fragmentShader: fs,
       transparent: true, depthWrite: false, depthTest: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
       blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -358,13 +390,14 @@ export class VideoSprite {
   play() { return this.video.play().catch(() => {}); }
 }
 
-// 내 나비 — 블렌더 확정본(P1 앵커 나비: 측면 -60°, 속날개, 분홍 심지)을 30° 올려본 각도로 렌더한 4초 반복
+// 내 On(나비) — 블렌더 확정본(P1 앵커 나비: 측면 -60°, 속날개, 분홍 심지)을 30° 올려본 각도로 렌더한 4초 반복
 // 1.1 렌더: 몸체가 화면의 1/2.2. 크기 = P1 실제 크기(1.25m에서 몸 0.115m)를 앵커 거리 0.9m로 옮긴 뒤 ×4 (11/28 사용자: 4배)
 export const FLY_PLANE = 0.115 * 2.2 * (0.9 / 1.25) * 4;
 export class VideoButterfly {
   constructor(src) {
     this.group = new THREE.Group();
     this.sprite = new VideoSprite(src, FLY_PLANE, FLY_PLANE);
+    this.sprite.mesh.renderOrder = 13;
     this.group.add(this.sprite.mesh);
     this.hover = 0; this.size = 1;
     this.group.visible = false;
@@ -377,13 +410,32 @@ export class VideoButterfly {
   }
 }
 
+// 카테고리 이름표 — 바라보는 스노우볼 위에만 뜸 (공간에 붙는 글자)
+function textSprite(text) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.font = '600 56px -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,10,25,0.85)'; g.shadowBlur = 18;
+  g.fillStyle = 'rgba(255,255,255,0.98)'; g.fillText(text, 256, 66);
+  g.shadowBlur = 0; g.fillText(text, 256, 66);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0 }));
+  s.scale.set(0.12, 0.03, 1); s.renderOrder = 12;
+  return s;
+}
+
 // 나루 — 블렌더 확정본(P1 2.1 나루: 잔불 · 별 반짝임 · 물결 · 나루대 · 스노우볼 4 · 나비 파티클)
-//   idle = 비활성(잔불 + 반짝임), open = 활성화되는 과정(한 번), loop = 활성 상태
+//   idle = 비활성(잔불 + 반짝임), open = 활성화되는 과정(한 번), loop = 활성 상태(잔불 뺌 → 잔불은 따로 움직이는 평면)
+//   inner.* = 스노우볼 둘레만 안이 보이게 렌더(INNER=1), ball = 잔불만
 //   렌더 카메라: 35° 내려봄, 웹 기준 거리 0.6m. 화면 중심 = 활성 상태에서 올라온 잔불 자리
 export const NARU_CAM = {
   width: 0.5772, height: 0.4329, centerUp: 0.026,   // 비활성 잔불(수면 = 책상 면)이 화면 중심보다 0.026m 아래
   uv: { ball: [0.5, 0.5], focus: [0.321, 0.3124], move: [0.6092, 0.5515], breath: [0.5954, 0.2383], eat: [0.4397, 0.599] },
+  innerHalf: [0.07, 0.0933],     // 스노우볼 렌더 범위(uv 반폭)
+  ballHalf: [0.05, 0.0667],      // 잔불 렌더 범위
 };
+export const CATS = ['focus', 'move', 'breath', 'eat'];
 export const CATEGORY_NAME = { focus: '집중하기', move: '몸 움직이기', breath: '숨 고르기', eat: '챙겨 먹기' };
 export class NaruVideo {
   constructor(srcs) {
@@ -391,15 +443,33 @@ export class NaruVideo {
     this.holder = new THREE.Group();     // 눈을 향하는 평면들
     this.holder.position.y = NARU_CAM.centerUp;
     this.group.add(this.holder);
-    const W = NARU_CAM.width, H = NARU_CAM.height;
+    const W = NARU_CAM.width, H = NARU_CAM.height, [du, dv] = NARU_CAM.innerHalf;
+    this.holeU = { uHole: { value: CATS.map((k) => new THREE.Vector4(NARU_CAM.uv[k][0], NARU_CAM.uv[k][1], du, dv)) }, uHoleF: { value: [0, 0, 0, 0] } };
     this.sp = {
       idle: new VideoSprite(srcs.idle, W, H),
       open: new VideoSprite(srcs.open, W, H, { loop: false }),
-      loop: new VideoSprite(srcs.loop, W, H),
+      loop: new VideoSprite(srcs.loop, W, H, { fs: NARU_LOOP_FS, uniforms: this.holeU }),
     };
     for (const k in this.sp) this.holder.add(this.sp[k].mesh);
+    // 스노우볼 안(또렷) — 각 스노우볼 자리에 겹침
+    this.inner = {}; this.focusF = {}; this.labels = {}; this.labelA = {};
+    CATS.forEach((k) => {
+      const sp = new VideoSprite(srcs.inner[k], 2 * du * W, 2 * dv * H, { fs: FOCUS_FS, uniforms: { uF: { value: 0 } } });
+      sp.mesh.position.set((NARU_CAM.uv[k][0] - 0.5) * W, (NARU_CAM.uv[k][1] - 0.5) * H, 0.001);
+      sp.mesh.renderOrder = 10; sp.mesh.visible = false;
+      this.holder.add(sp.mesh); this.inner[k] = sp; this.focusF[k] = 0;
+      const lb = textSprite(CATEGORY_NAME[k]);
+      lb.position.set((NARU_CAM.uv[k][0] - 0.5) * W, (NARU_CAM.uv[k][1] - 0.5) * H + 0.05, 0.004);
+      this.holder.add(lb); this.labels[k] = lb; this.labelA[k] = 0;
+    });
+    // 잔불(활성 상태에서 따로 움직임)
+    const [bu, bv] = NARU_CAM.ballHalf;
+    this.ball = new VideoSprite(srcs.ball, 2 * bu * W, 2 * bv * H);
+    this.ball.mesh.renderOrder = 11; this.ball.mesh.visible = false;
+    this.holder.add(this.ball.mesh);
+    this.ballPos = new THREE.Vector2(0, 0); this.ballScale = 1; this.ballOpacity = 1;
     this.state = 'idle';
-    this.opacity = 1; this.scale = 1; this.hover = 0; this.light = 0;
+    this.opacity = 1; this.scale = 1; this.hover = 0; this.flash = {};
     this.onOpened = null;
     this.sp.open.video.addEventListener('ended', () => {
       this.setState('loop');
@@ -407,7 +477,10 @@ export class NaruVideo {
     });
     this.setState('idle');
   }
-  prime() { for (const k in this.sp) { const v = this.sp[k].video; v.play().then(() => { if (k !== this.state) v.pause(); }).catch(() => {}); } }
+  allVideos() { return [...Object.values(this.sp), ...Object.values(this.inner), this.ball].map((s) => s.video); }
+  prime() {   // iOS: 시작 탭 안에서 모든 영상을 한 번 재생해 둠
+    for (const v of this.allVideos()) v.play().then(() => { if (v !== this.sp[this.state].video) v.pause(); }).catch(() => {});
+  }
   setState(s) {
     this.state = s;
     for (const k in this.sp) this.sp[k].mesh.visible = (k === s);
@@ -416,19 +489,51 @@ export class NaruVideo {
     if (s === 'loop') v.currentTime = 0;
     v.play().catch(() => {});
     for (const k in this.sp) if (k !== s) this.sp[k].video.pause();
+    const live = s === 'loop';
+    this.ball.mesh.visible = live; this.ballPos.set(0, 0); this.ballScale = 1; this.ballOpacity = 1;
+    if (live) this.ball.play(); else this.ball.video.pause();
+    for (const k of CATS) {
+      this.inner[k].mesh.visible = live;
+      if (live) this.inner[k].play(); else this.inner[k].video.pause();
+      this.focusF[k] = 0; this.labelA[k] = 0;
+    }
   }
+  // 스노우볼 안을 또렷하게 볼 정도(0~1), 이름표 정도(0~1)
+  setFocus(k, target, dt, speed = 2.2) {
+    const f = this.focusF[k];
+    if (target > f && f < 0.02) {   // 다시 보기 시작할 때 활성 반복과 같은 시점으로 맞춤
+      const base = this.sp.loop.video, iv = this.inner[k].video;
+      if (base.duration && iv.duration) iv.currentTime = base.currentTime % iv.duration;
+    }
+    this.focusF[k] = THREE.MathUtils.clamp(f + Math.sign(target - f) * Math.min(Math.abs(target - f), dt * speed), 0, 1);
+  }
+  setLabel(k, target, dt) { this.labelA[k] = THREE.MathUtils.clamp(this.labelA[k] + Math.sign(target - this.labelA[k]) * Math.min(Math.abs(target - this.labelA[k]), dt * 4), 0, 1); }
   setOpacity(o) { this.opacity = o; }
   setScale(s) { this.scale = s; }
   update(t, dt, camPos) {
     this.group.scale.setScalar(this.scale);
     this.holder.lookAt(camPos);
     for (const k in this.sp) this.sp[k].u.uOpacity.value = this.opacity;
-    this.sp[this.state].u.uGain.value = 1 + 0.15 * this.hover;
+    CATS.forEach((k, i) => {
+      const f = this.focusF[k];
+      this.holeU.uHoleF.value[i] = f;
+      this.inner[k].u.uF.value = f;
+      this.inner[k].u.uOpacity.value = this.opacity;
+      this.inner[k].u.uGain.value = 1 + (this.flash[k] || 0);
+      this.labels[k].material.opacity = this.labelA[k] * this.opacity;
+    });
+    this.ball.mesh.position.set(this.ballPos.x, this.ballPos.y, 0.006);
+    this.ball.mesh.scale.setScalar(Math.max(0.001, this.ballScale));
+    this.ball.u.uOpacity.value = this.ballOpacity * this.opacity;
   }
-  // 렌더 화면의 uv(0~1, y 위쪽 +) → 공간 위치
-  uvWorld(name, out = new THREE.Vector3()) {
+  // 렌더 화면의 uv(0~1, y 위쪽 +) → 평면 안 좌표 / 공간 위치
+  uvLocal(name, out = new THREE.Vector2()) {
     const [u, v] = NARU_CAM.uv[name];
-    out.set((u - 0.5) * NARU_CAM.width, (v - 0.5) * NARU_CAM.height, 0);
+    return out.set((u - 0.5) * NARU_CAM.width, (v - 0.5) * NARU_CAM.height);
+  }
+  uvWorld(name, out = new THREE.Vector3()) {
+    const l = this.uvLocal(name);
+    out.set(l.x, l.y, 0);
     return this.holder.localToWorld(out);
   }
   // 비활성 상태의 잔불(수면에 반쯤 잠김) — 책상 면 높이

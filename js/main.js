@@ -1,10 +1,10 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=3';
-import { NaruVideo, VideoButterfly, CATEGORY_NAME, Trail, Reticle, makeLaptopDesk } from './scene.js?v=3';
-import { ui } from './ui.js?v=3';
+import { Look } from './look.js?v=4';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=4';
+import { ui } from './ui.js?v=4';
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -33,7 +33,9 @@ const look = new Look(document.getElementById('touch'), camera);
 const naru = new NaruVideo({
   idle: 'assets/naru_idle_1.0.mp4',   // 비활성: 잔불 + 반짝임
   open: 'assets/naru_open_1.0.mp4',   // 활성화되는 과정
-  loop: 'assets/naru_loop_1.0.mp4',   // 활성: 나루대 · 스노우볼 4 · 나비 파티클
+  loop: 'assets/naru_loop_1.1.mp4',   // 활성: 나루대 · 스노우볼 4 · 나비 파티클 (잔불은 뺌)
+  ball: 'assets/naru_ball_1.1.mp4',   // 잔불만 — 활성 상태에서 따로 움직임
+  inner: Object.fromEntries(CATS.map((k) => [k, `assets/naru_in_${k}_1.1.mp4`])),   // 스노우볼 안이 보이는 렌더
 });
 const fly = new VideoButterfly('assets/bf_loop_1.1.mp4');
 const trail = new Trail(scene);
@@ -140,6 +142,10 @@ const HINTS = {
     main: '나루 — 지금 다른 혼자들이 하고 있는 일이에요',
     sub: "글래스에서는 바라보면 · 여기선 '집중하기'를 화면 가운데에 1초",
   },
+  carry: {
+    main: "잔불이 '집중하기'로 옮겨가요",
+    sub: '고른 일에 잔불이 닿으면 내 불씨가 켜져요',
+  },
   ignite: {
     main: '내 불씨가 나비가 되어 곁으로 날아갔어요',
     sub: '글래스에서는 고개를 살짝 들면 · 여기선 폰을 왼쪽 위로',
@@ -152,7 +158,7 @@ const HINTS = {
 
 function hintFor(stage) {
   if (S.aligning) return HINTS.realign;
-  if (stage === 'ignite') return S.flyArrived ? HINTS.igniteLook : HINTS.ignite;
+  if (stage === 'ignite') return S.flyArrived ? HINTS.igniteLook : (S.ignite && S.ignite.bloomed ? HINTS.ignite : HINTS.carry);
   if (stage === 'found') {
     return {
       tag: '여기까지 · 다음 버전에 시간 경과 · Alongside · Release · Trace가 이어져요',
@@ -185,6 +191,7 @@ function resetFlow() {
   fly.group.visible = false;
   S.ignite = null; S.flyArrived = false; S.aligning = false;
   ui.realign.hidden = true;
+  S.hitKey = null;
   go('place');
 }
 
@@ -220,15 +227,16 @@ function flyAnchor(out = new THREE.Vector3()) {
 }
 
 // ── 점화: 불씨 → 나비 → 왼쪽 위로 ──
+// 점화: 잔불이 '집중하기' 스노우볼로 옮겨감 → 닿아서 살짝 일렁이며 합쳐짐(스노우볼이 한 번 밝아짐) → 그 자리에서 On이 피어나 왼쪽 위로
+const CARRY = 1.7, MERGE = 0.9, BIRTH = 0.9, FLY = 2.6;
 function startIgnite() {
   const from = naru.uvWorld('focus', new THREE.Vector3()).add(new THREE.Vector3(0, 0.03 * S.naruScale, 0));   // 집중하기 스노우볼에서 피어남
   const to = flyAnchor();
   const c1 = from.clone().add(new THREE.Vector3(0, 0.28, 0));
   const c2 = to.clone().lerp(from, 0.25).add(new THREE.Vector3(0, -0.06, 0));
-  S.ignite = { t: 0, from, to, c1, c2, done: false };
+  S.ignite = { t: 0, from, to, c1, c2, done: false, bloomed: false, ballFrom: new THREE.Vector2(0, 0), ballTo: naru.uvLocal('focus').clone().add(new THREE.Vector2(0, 0.012)) };
   S.flyArrived = false;
-  fly.group.visible = true;
-  fly.group.position.copy(from);
+  fly.group.visible = false;
   fly.size = 0.01;
 }
 const _b = new THREE.Vector3();
@@ -241,17 +249,39 @@ function bezier(p0, p1, p2, p3, t, out) {
 const FLY_S0 = 0.22, FLY_S1 = 1.0;   // 스노우볼 곁에서 작게 피어나 앵커 자리에서 제 크기
 const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function updateIgnite(dt) {
   const I = S.ignite;
   if (!I || I.done) return;
   I.t += dt;
-  const BIRTH = 0.9, FLY = 2.6;
-  if (I.t < BIRTH) {
-    const k = easeOut(I.t / BIRTH);
+  // 1) 잔불이 집중하기로 건너감 — 살짝 떠올라 곡선으로, 가는 동안 조금 작아짐
+  if (I.t < CARRY) {
+    const e = easeInOut(I.t / CARRY);
+    naru.ballPos.lerpVectors(I.ballFrom, I.ballTo, e);
+    naru.ballPos.y += 0.045 * Math.sin(Math.PI * e);
+    naru.ballScale = 1 - 0.28 * e;
+    naru.ballOpacity = 1;
+    return;
+  }
+  // 2) 닿음 — 내려앉지 않고 그 자리에서 살짝 일렁인 뒤 스노우볼 빛으로 합쳐짐, 스노우볼이 한 번 밝아짐
+  const m = I.t - CARRY;
+  if (m < MERGE) {
+    naru.ballPos.copy(I.ballTo);
+    naru.ballScale = 0.72 * (1 + 0.14 * Math.sin(Math.PI * Math.min(1, m / 0.45)));
+    naru.ballOpacity = 1 - sstep(0.3, MERGE, m);
+    naru.flash.focus = 0.6 * Math.sin(Math.PI * Math.min(1, m / MERGE));
+    return;
+  }
+  naru.ballOpacity = 0; naru.flash.focus = 0;
+  // 3) On이 피어나 왼쪽 위로
+  const t = m - MERGE;
+  if (!I.bloomed) { I.bloomed = true; fly.group.visible = true; ui.setHint(hintFor('ignite')); }
+  if (t < BIRTH) {
+    const k = easeOut(t / BIRTH);
     fly.size = FLY_S0 * k;
     fly.group.position.copy(I.from);
   } else {
-    const k = Math.min(1, (I.t - BIRTH) / FLY);
+    const k = Math.min(1, (t - BIRTH) / FLY);
     const e = easeInOut(k);
     bezier(I.from, I.c1, I.c2, I.to, e, _b);
     fly.group.position.copy(_b);
@@ -294,7 +324,8 @@ function updateGaze(dt) {
     if (ang < tg.radius) { hit = tg; break; }
   }
   for (const o of [naru, fly]) o.hover = THREE.MathUtils.lerp(o.hover, hit && hit.obj === o ? 1 : 0, 0.15);
-  if (S.stage === 'tide') ui.setTip(hit && hit.label ? (hit.onSelect ? hit.label : hit.label + ' · 이번 체험은 집중하기로 진행해요') : '');
+  S.hitKey = hit ? hit.key : null;
+  if (S.stage === 'tide') ui.setTip(hit && hit.label && !hit.onSelect ? '이번 체험은 집중하기로 진행해요' : '');
   if (hit && !hit.onSelect) { S.gaze = { key: null, t: 0 }; ui.setGaze(0); return; }
   if (hit) {
     if (S.gaze.key !== hit.key) S.gaze = { key: hit.key, t: 0 };
@@ -309,6 +340,16 @@ function updateGaze(dt) {
     S.gaze.t = Math.max(0, S.gaze.t - dt * 2.5);
     if (S.gaze.t === 0) S.gaze.key = null;
     ui.setGaze(S.gaze.t / CFG.gazeTime);
+  }
+}
+
+// 카테고리: 바라보는 스노우볼에 이름이 뜨고, 흐렸던 안이 또렷해짐. 점화 중에는 집중하기를 또렷하게 유지
+function updateCategories(dt) {
+  const igniting = S.stage === 'ignite' && S.ignite && !S.ignite.bloomed;
+  for (const k of CATS) {
+    const on = (S.stage === 'tide' && S.hitKey === k) || (igniting && k === 'focus');
+    naru.setLabel(k, on ? 1 : 0, dt);
+    naru.setFocus(k, on ? 1 : 0, dt, on ? 1.4 : 0.8);   // 또렷해지는 데 약 0.7초, 흐려지는 데 약 1.2초
   }
 }
 
@@ -393,6 +434,7 @@ function frame() {
     if (fly.group.visible) fly.update(S.t, camera.position);
     trail.update(dt);
     updateGaze(dt);
+    updateCategories(dt);
   }
 
   renderer.render(scene, camera);

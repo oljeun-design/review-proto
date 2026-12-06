@@ -58,7 +58,7 @@ body.laptop #roombg, body.nocam #roombg { display: block; }
 /* 겨눔점 + 바라보기 링 */
 #aim {
   position: fixed; z-index: 4; left: 50%; pointer-events: none;
-  top: calc(var(--ft) + (100% - var(--ft) - var(--fb)) / 2);
+  top: 50%;   /* 3D 카메라의 정면(화면 한가운데)과 같은 자리 — 바라보기 판정 기준 */
   width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
   background: rgba(255,255,255,.75); box-shadow: 0 0 6px rgba(0,0,0,.35);
   opacity: 0; transition: opacity .3s;
@@ -66,7 +66,7 @@ body.laptop #roombg, body.nocam #roombg { display: block; }
 #aim.on { opacity: 1; }
 #gaze {
   position: fixed; z-index: 4; left: 50%; pointer-events: none;
-  top: calc(var(--ft) + (100% - var(--ft) - var(--fb)) / 2);
+  top: 50%;   /* 3D 카메라의 정면(화면 한가운데)과 같은 자리 — 바라보기 판정 기준 */
   width: 64px; height: 64px; margin: -32px 0 0 -32px;
   opacity: 0; transition: opacity .25s;
   filter: drop-shadow(0 0 6px rgba(181,228,249,.75));
