@@ -1,7 +1,7 @@
 // Stay On — 타인의 On 불러오기 · 응시 · 다가옴 · 패널 · flit 공감
 // 기준: G1 Stay On 열림 3.0(파동 · 떠오름 · 응시 단계) · G3 flit 2.1(카드 · 하트 호버 · flit 궤적 · 좋아요) — 맥 illside_comp/storyboard
 import * as THREE from 'three';
-import { VideoSprite } from './scene.js?v=7';
+import { VideoSprite } from './scene.js?v=8';
 
 const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const bump = (x, a, b) => { const t = ramp(x, a, b); return Math.sin(Math.PI * t); };
@@ -117,37 +117,41 @@ export class PeerGaze {
     this.phase = 'off'; this.react = -1; this.k = 1;
   }
   prime() { for (const s of [this.gaze, this.lock]) { const v = s.video; v.play().then(() => v.pause()).catch(() => {}); } }
-  begin(peer) {         // 시선이 닿음 — 머묾부터
-    this.peer = peer; this.phase = 'dwell';
+  begin(peer, at = 0) {   // 머묾을 넘긴 뒤 시작 — 응시 영상은 at(초)부터. 시간은 JS 시계가 이끌고 영상은 따라옴(폰에서 영상 시간이 멈춰도 진행)
+    this.peer = peer; this.phase = 'dwell'; this.clock = at; this.rate = 1;
     this.from.copy(peer.pos); this.group.position.copy(peer.pos); this.k0 = IDLE_K;
-    const v = this.gaze.video; v.currentTime = 0; v.playbackRate = 1; v.play().catch(() => {});
+    const v = this.gaze.video; try { v.currentTime = at; } catch (e) {} v.playbackRate = 1; v.play().catch(() => {});
     this.group.visible = true; this.gaze.mesh.visible = true; this.lock.mesh.visible = false;
-    peer.sprite.u.uOpacity.value = 0; peer.hidden = true; peer.held = peer.state; peer.state = 'held';   // 응시가 시작되면 떠다니기 멈춤(G1)
+    peer.sprite.u.uOpacity.value = 0; peer.hidden = true;
   }
-  pause() { this.gaze.video.pause(); }
-  resume() { if (this.gaze.video.paused) this.gaze.video.play().catch(() => {}); }
-  cancel() {            // 머무는 도중 시선이 떠남 → 원래대로
+  cancel() {
     if (!this.peer) return;
     this.gaze.video.pause(); this.group.visible = false; this.peer.hidden = false;
-    if (this.peer.state === 'held') this.peer.state = this.peer.held || 'idle';
-    this.peer = null; this.phase = 'off';
+    this.peer = null; this.phase = 'off'; this.clock = 0;
   }
-  time() { return this.gaze.video.currentTime || 0; }
+  time() { return this.phase === 'off' ? 0 : (this.clock || 0); }
+  dur() { const d = this.gaze.video.duration; return isFinite(d) && d > 1 ? d : 207 / FPS; }
   commit(to) {          // 반짝 이후: 다가올 자리
     this.phase = 'go'; this.to.copy(to);
     const mid = this.from.clone().lerp(this.to, 0.5);
     const side = new THREE.Vector3().subVectors(this.to, this.from).cross(new THREE.Vector3(0, 1, 0)).normalize();
     this.ctrl.copy(mid).addScaledVector(side, 0.18).add(new THREE.Vector3(0, 0.08, 0));   // 직선 대신 곡선으로(G1 bow)
-    this.gaze.video.playbackRate = 1.15;
+    this.gaze.video.playbackRate = 1.15; this.rate = 1.15;
   }
   update(t, dt, camPos) {
     if (!this.peer) return;
+    if (this.phase === 'dwell' || this.phase === 'go') {
+      this.clock += dt * this.rate;
+      const v = this.gaze.video;
+      if (v.paused && !v.ended) v.play().catch(() => {});
+      if (v.readyState >= 2 && Math.abs(v.currentTime - this.clock) > 0.3 && this.clock < this.dur()) { try { v.currentTime = this.clock; } catch (e) {} }
+    }
     const vt = this.time();
     if (this.phase === 'go' || this.phase === 'lock') {
       const u = smoother(ramp(vt, GAZE_T.go[0], GAZE_T.go[1]));
       const a = this.from, b = this.ctrl, c = this.to, v = 1 - u;
       this.group.position.set(v * v * a.x + 2 * v * u * b.x + u * u * c.x, v * v * a.y + 2 * v * u * b.y + u * u * c.y, v * v * a.z + 2 * v * u * b.z + u * u * c.z);
-      if (this.phase === 'go' && (this.gaze.video.ended || vt >= this.gaze.video.duration - 0.05)) {
+      if (this.phase === 'go' && vt >= this.dur() - 0.05) {
         this.phase = 'lock'; this.gaze.mesh.visible = false; this.lock.mesh.visible = true; this.lock.video.currentTime = 0; this.lock.play();
       }
     } else {
