@@ -27,7 +27,7 @@ if (start && cv) {
     { v: 'lockA', x: .21, y: .14, s: .64, z: .6, op: .9, flip: true },             // 조연
     { v: 'me', x: .63, y: .30, s: 1.3, z: .9, op: 1 },                             // 주인공: 내 On
     { v: 'lockB', x: .88, y: .51, s: .44, z: .42, blur: 1.5, op: .8 },             // 대각선 끝
-    { v: 'lockA', x: 1.03, y: .76, s: 1.5, z: 1.0, blur: 14, op: .3 },             // 오른쪽 가장자리에 걸친 흐린 On(깊이)
+    { v: 'lockA', x: 1.03, y: .76, s: 1.5, z: 1.0, blur: 14, op: .3, edge: true },   // edge: 넓은 화면에서도 화면 오른쪽 끝에 걸침             // 오른쪽 가장자리에 걸친 흐린 On(깊이)
   ].map((it, i) => ({ ...it, ph: i * 1.7 }));
 
   let W = 0, H = 0, D = 1;
@@ -51,7 +51,9 @@ if (start && cv) {
     cur.x += (tilt.x - cur.x) * .04; cur.y += (tilt.y - cur.y) * .04;
     g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H);
     g.globalCompositeOperation = 'lighter';
-    const appear = Math.min(1, t / 1.6);                  // 화면이 열리며 천천히 나타남
+    const appear = Math.min(1, t / 1.6);
+    // 포스터 판: 폰 세로 화면 비율(폭 ≤ 높이 × 0.6)로 가운데에 — 데스크톱·가로 화면에서 커지지 않게. 글 칸(최대 520px)과 폭을 맞춤
+    const PW = Math.min(W, H * 0.6), PX = (W - PW) / 2;                  // 화면이 열리며 천천히 나타남
     for (const it of ITEMS) {
       const v = V[it.v]; if (!ready(v)) continue;
       const z = it.z, p = it.ph;
@@ -61,8 +63,8 @@ if (start && cv) {
       x += (.007 + .012 * z) * Math.sin(t / (6.3 + p) + p);
       y += (.006 + .010 * z) * Math.sin(t / (4.7 + p * .6) + 2 * p);
       x -= cur.x * (z - .4) * .09; y -= cur.y * (z - .4) * .06;
-      const s = it.s * W * (1 + .025 * Math.sin(t / 3.1 + p));
-      const cx = x * W, cy = y * H;
+      const s = it.s * PW * (1 + .025 * Math.sin(t / 3.1 + p));
+      const cx = it.edge ? W - (1 - x) * PW : PX + x * PW, cy = y * H;
       g.globalAlpha = it.op * appear * (it.cross ? Math.sin(Math.PI * Math.min(1, Math.max(0, (x + .25) / 1.5))) : 1);
       g.save(); g.translate(cx, cy); if (it.flip) g.scale(-1, 1);
       if (it.blur) {
