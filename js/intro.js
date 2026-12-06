@@ -1,0 +1,85 @@
+// 시작 화면(온보딩) 배경: 3D On들이 깊이를 두고 떠다님
+// 그래픽 = 블렌더 확정본 렌더(내 On bf_loop_1.1 · 타인 On 측면 고정 peer_lock_1.0 · 먼 타인 On peer_idle_focus_1.0), 검정 바탕 → 화면(screen) 합성
+const start = document.getElementById('start');
+const cv = document.getElementById('startFx');
+if (start && cv) {
+  const g = cv.getContext('2d');
+  const off = document.createElement('canvas'); const og = off.getContext('2d');   // 멀거나 아주 가까운 On은 낮은 해상도로 그렸다 키워 흐리게(초점 밖)
+  const mk = (src, t0 = 0) => {
+    const v = document.createElement('video');
+    v.src = src; v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+    v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
+    if (t0) v.addEventListener('loadedmetadata', () => { try { v.currentTime = t0; } catch (e) {} }, { once: true });
+    v.play().catch(() => {});
+    return v;
+  };
+  const V = {
+    me: mk('assets/bf_loop_1.1.mp4'),
+    lockA: mk('assets/peer_lock_1.0.mp4'),
+    lockB: mk('assets/peer_lock_1.0.mp4', 1.4),       // 같은 On이 같은 박자로 날갯짓하지 않게
+    far: mk('assets/peer_idle_focus_1.0.mp4'),
+  };
+  // x·y: 화면 비율, s: 화면 폭 대비 크기, z: 가까움(0 멀리 ~ 1 가까이), blur: 초점 밖 정도, op: 밝기, flip: 좌우 뒤집기
+  const ITEMS = [
+    { v: 'far', x: .56, y: .07, s: .26, z: .12, blur: 5, op: .55 },
+    { v: 'far', x: .93, y: .24, s: .20, z: .08, blur: 6, op: .45, flip: true },
+    { v: 'lockA', x: .13, y: .40, s: .42, z: .30, blur: 2.5, op: .7, flip: true },
+    { v: 'lockB', cross: 34, y: .12, s: .32, z: .25, blur: 3, op: .6 },          // 멀리서 천천히 가로질러 감(flit)
+    { v: 'lockB', x: .86, y: .46, s: .62, z: .55, op: .9 },
+    { v: 'lockA', x: .18, y: .16, s: .70, z: .62, op: .95, flip: true },
+    { v: 'me', x: .60, y: .30, s: 1.18, z: .9, op: 1 },                          // 내 On — 가장 가깝고 또렷하게
+    { v: 'lockA', x: .02, y: .74, s: 1.6, z: 1.0, blur: 14, op: .34 },        // 눈앞을 스치는 흐린 On(깊이감)
+  ].map((it, i) => ({ ...it, ph: i * 1.7 }));
+
+  let W = 0, H = 0, D = 1;
+  const resize = () => { D = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; };
+  resize(); addEventListener('resize', resize);
+
+  // 시차: 손가락·마우스 위치, 또는 (권한 없이 오는 기기에서는) 기울기
+  const tilt = { x: 0, y: 0 }, cur = { x: 0, y: 0 };
+  addEventListener('pointermove', (e) => { tilt.x = e.clientX / W - .5; tilt.y = e.clientY / H - .5; }, { passive: true });
+  addEventListener('deviceorientation', (e) => {
+    if (e.gamma == null) return;
+    tilt.x = Math.max(-1, Math.min(1, e.gamma / 30)) * .5; tilt.y = Math.max(-1, Math.min(1, (e.beta - 50) / 30)) * .5;
+  });
+
+  const ready = (v) => v.readyState >= 2 && v.videoWidth > 0;
+  let t0 = performance.now(), alive = true;
+  function frame(now) {
+    if (!alive) return;
+    if (start.classList.contains('hide')) { stop(); return; }
+    const t = (now - t0) / 1000;
+    cur.x += (tilt.x - cur.x) * .04; cur.y += (tilt.y - cur.y) * .04;
+    g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter';
+    const appear = Math.min(1, t / 1.6);                  // 화면이 열리며 천천히 나타남
+    for (const it of ITEMS) {
+      const v = V[it.v]; if (!ready(v)) continue;
+      const z = it.z, p = it.ph;
+      let x = it.x, y = it.y;
+      if (it.cross) { const u = ((t + p * 3) / it.cross) % 1; x = -.25 + 1.5 * u; y += .05 * Math.sin(u * Math.PI * 2); }
+      // 느리게 떠다님 — 가까울수록 크게
+      x += (.012 + .02 * z) * Math.sin(t / (6.3 + p) + p);
+      y += (.010 + .016 * z) * Math.sin(t / (4.7 + p * .6) + 2 * p);
+      x -= cur.x * (z - .4) * .09; y -= cur.y * (z - .4) * .06;
+      const s = it.s * W * (1 + .025 * Math.sin(t / 3.1 + p));
+      const cx = x * W, cy = y * H;
+      g.globalAlpha = it.op * appear * (it.cross ? Math.sin(Math.PI * Math.min(1, Math.max(0, (x + .25) / 1.5))) : 1);
+      g.save(); g.translate(cx, cy); if (it.flip) g.scale(-1, 1);
+      if (it.blur) {
+        const k = 1 + it.blur * .45, os = Math.max(12, Math.round(s * D / k));
+        off.width = os; off.height = os; og.drawImage(v, 0, 0, os, os);
+        g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+        g.drawImage(off, -s / 2, -s / 2, s, s);
+      } else g.drawImage(v, -s / 2, -s / 2, s, s);
+      g.restore();
+    }
+    g.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+  function stop() {
+    alive = false;
+    setTimeout(() => { for (const v of Object.values(V)) { v.pause(); v.removeAttribute('src'); v.load(); } }, 600);
+  }
+  requestAnimationFrame(frame);
+}

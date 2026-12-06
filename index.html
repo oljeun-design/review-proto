@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>FlitOn · 글래스 시야 시뮬레이션</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css?v=9">
+<link rel="stylesheet" href="css/style.css?v=10">
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
 </head>
 <body>
@@ -67,6 +67,7 @@
 
   <!-- 시작 화면 -->
   <section id="start">
+    <canvas id="startFx" aria-hidden="true"></canvas>
     <div class="start-inner">
       <p class="brand">FlitOn</p>
       <h1>퇴근 후, 책상 앞.<br>하려던 일이 손에 안 잡히는 저녁이에요.</h1>
@@ -79,6 +80,7 @@
   <div id="toast" role="status"></div>
   <pre id="debug" hidden></pre>
 
-  <script type="module" src="js/main.js?v=9"></script>
+  <script type="module" src="js/intro.js?v=10"></script>
+  <script type="module" src="js/main.js?v=10"></script>
 </body>
 </html>
