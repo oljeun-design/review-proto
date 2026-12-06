@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>FlitOn · 글래스 시야 시뮬레이션</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
 </head>
 <body>
@@ -17,6 +17,27 @@
 
   <!-- 3D (글래스 프레임 안쪽만 보이게 잘림) -->
   <canvas id="gl"></canvas>
+
+  <!-- 화면 위 효과(반짝 · flit 빛) -->
+  <canvas id="fx"></canvas>
+
+  <!-- 타인 On 카드 (사용자 UI 레이어) -->
+  <div id="panelClip">
+    <div id="panel" hidden>
+      <div class="glass"></div>
+      <img class="l l-body" src="assets/ui/p2_panel_body.png" alt="">
+      <img class="l l-contA" src="assets/ui/p2_contA.png" alt="">
+      <img class="l l-line" src="assets/ui/p2_line.png" alt="">
+      <img class="l l-prev1" src="assets/ui/p2_prev1.png" alt="">
+      <img class="l l-prev2" src="assets/ui/p2_prev2.png" alt="">
+      <div class="heart-hover"><i class="arc"></i></div>
+      <svg class="heart-on" viewBox="-16 -16 32 32" aria-hidden="true"><path d="M0 11 C -9 5 -14 0 -14 -5 C -14 -10 -9 -13 -5 -12 C -2.5 -11.5 -1 -10 0 -8 C 1 -10 2.5 -11.5 5 -12 C 9 -13 14 -10 14 -5 C 14 0 9 5 0 11 Z"/></svg>
+      <i class="heart-ring"></i>
+    </div>
+  </div>
+
+  <!-- 시간 경과 자막 -->
+  <div id="lapse" hidden><p></p></div>
 
   <!-- 손가락 입력 받는 층 -->
   <div id="touch"></div>
@@ -58,6 +79,6 @@
   <div id="toast" role="status"></div>
   <pre id="debug" hidden></pre>
 
-  <script type="module" src="js/main.js?v=5"></script>
+  <script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

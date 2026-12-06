@@ -22,7 +22,7 @@ export class Look {
     this.yaw = 0; this.pitch = -0.5;
     this.target = new THREE.Quaternion();
     this.smooth = 0.35;
-    this.onTap = null; this.onPinchStart = null; this.onPinch = null; this.onWheel = null;
+    this.onTap = null; this.onPinchStart = null; this.onPinch = null; this.onWheel = null; this.onSwipe = null; this.onLongPress = null; this.onLongEnd = null;
     this._ptrs = new Map();
     this._gesture = null;
     this._onOri = (e) => {
@@ -82,8 +82,11 @@ export class Look {
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture?.(e.pointerId);
       this._ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+      if (this._ptrs.size === 1) this._swipeFrom = { x: e.clientX, y: e.clientY };
       if (this._ptrs.size === 1) {
-        this._gesture = { t0: performance.now(), moved: false, multi: false };
+        this._gesture = { t0: performance.now(), moved: false, multi: false, long: false };
+        clearTimeout(this._lpT);
+        this._lpT = setTimeout(() => { const g = this._gesture; if (g && !g.moved && !g.multi) { g.long = true; this.onLongPress && this.onLongPress(); } }, 550);
       } else if (this._ptrs.size === 2) {
         if (this._gesture) this._gesture.multi = true;
         this._pinchD0 = this._pinchDist();
@@ -114,8 +117,15 @@ export class Look {
       this._ptrs.delete(e.pointerId);
       const g = this._gesture;
       if (this._ptrs.size === 0) {
-        if (g && !g.moved && !g.multi && performance.now() - g.t0 < 600) {
+        clearTimeout(this._lpT);
+        const dt = performance.now() - (g ? g.t0 : 0);
+        const p0 = { x: e.clientX, y: e.clientY };
+        if (g && g.long) { this.onLongEnd && this.onLongEnd(); }
+        else if (g && !g.moved && !g.multi && dt < 600) {
           this.onTap && this.onTap();
+        } else if (g && g.moved && !g.multi && dt < 900 && this._swipeFrom) {
+          const dx = p0.x - this._swipeFrom.x, dy = p0.y - this._swipeFrom.y;
+          if (dy < -50 && Math.abs(dy) > Math.abs(dx)) this.onSwipe && this.onSwipe(dx, dy);   // 위로 튕기기
         }
         this._gesture = null;
       }

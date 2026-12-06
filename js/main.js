@@ -1,10 +1,11 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=5';
-import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=5';
-import { ui } from './ui.js?v=5';
+import { Look } from './look.js?v=6';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=6';
+import { ui } from './ui.js?v=6';
+import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=6';
 
-const VERSION = 'v5';
+const VERSION = 'v6';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -41,6 +42,22 @@ const fly = new VideoButterfly('assets/bf_loop_1.1.mp4');
 const trail = new Trail(scene);
 const reticle = new Reticle();
 scene.add(naru.group, fly.group, reticle.group);
+// ── Stay On: 타인 On (G1 3.0 렌더 — 심지 = 카테고리 색. 같은 카테고리(집중하기)는 가깝고 또렷, 다른 카테고리는 멀고 옅게)
+const wave = new Wave(); scene.add(wave.mesh);
+const PEERS_DEF = [   // yaw +: 왼쪽, 정면 = 나루를 놓은 방향 (내 On 자리 25°·30°는 피함)
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -24, pitch: 4, dist: 1.2, phase: 0.0 },
+  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 6, pitch: 9, dist: 1.05, phase: 1.7 },
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: 48, pitch: 0, dist: 1.5, phase: 3.1 },
+  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -58, pitch: 13, dist: 2.3, dim: 0.7, phase: 4.4 },
+  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: 70, pitch: 16, dist: 2.7, dim: 0.6, phase: 2.2 },
+];
+const peers = PEERS_DEF.map((d) => new PeerOn(d.src, { pos: new THREE.Vector3(), cat: d.cat, dim: d.dim || 1, phase: d.phase }));
+peers.forEach((p) => scene.add(p.group));
+const peerGaze = new PeerGaze('assets/peer_gaze_1.0.mp4', 'assets/peer_lock_1.0.mp4');
+scene.add(peerGaze.group);
+const fx = new Fx(document.getElementById('fx'));
+const panel = new Panel(document.getElementById('panel'));
+const lapseEl = document.getElementById('lapse');
 naru.group.visible = false;
 reticle.group.visible = false;
 
@@ -117,6 +134,7 @@ const S = {
   gaze: { key: null, t: 0 },
   t: 0,
   stageT: 0,        // 단계 들어온 뒤 시간 (안내 읽을 틈)
+  palmT: 0, flyPulse: -1, pg: null,
 };
 
 const HINTS = {
@@ -156,15 +174,44 @@ const HINTS = {
   },
 };
 
+Object.assign(HINTS, {
+  summon: {
+    main: '집중이 끊겼어요. 같은 일을 하는 사람들의 On을 곁으로 불러와요',
+    sub: '글래스에서는 손바닥을 펴 내려다보면 · 여기선 폰을 손바닥 쪽으로 내리고 잠시',
+    tip: '손이 바쁘면 화면을 길게 눌러도 돼요',
+  },
+  flutter: {
+    main: '주변에 같은 일을 하는 On들이 떠올랐어요',
+    sub: '글래스에서는 바라보면 · 여기선 고개를 들어 라벤더빛 On 하나를 화면 가운데에',
+  },
+  approach: {
+    main: '시선이 닿은 On이 깨어나 곁으로 와요',
+    sub: '바라본 만큼만 가까워지고, 누구인지는 드러나지 않아요',
+  },
+  cardgaze: {
+    main: '계속 바라보면 이 On의 지금이 열려요',
+    sub: '글래스에서는 바라보면 · 여기선 On을 화면 가운데에 잠시',
+  },
+  like: {
+    main: '공감을 보내 볼까요',
+    sub: '글래스에서는 하트를 보고 손끝을 튕기면 · 여기선 하트를 화면 가운데에 둔 채 위로 튕기기',
+  },
+  liked: {
+    tag: '여기까지예요',
+    main: '공감이 닿았어요',
+    sub: '답장이나 대화로 이어지지 않는, 가벼운 공감이에요',
+    actions: [{ label: '처음부터', onClick: () => resetFlow() }],
+  },
+});
+
 function hintFor(stage) {
   if (S.aligning) return HINTS.realign;
   if (stage === 'ignite') return S.flyArrived ? HINTS.igniteLook : (S.ignite && S.ignite.bloomed ? HINTS.ignite : HINTS.carry);
   if (stage === 'found') {
     return {
-      tag: '여기까지 · 다음 버전에 시간 경과 · Alongside · Release · Trace가 이어져요',
       main: '집중하는 동안 내 나비는 시야 위쪽에 머물러요',
       sub: '글래스에서는 고개를 내리면 비켜나요 · 여기선 폰을 다시 책상 쪽으로',
-      actions: [{ label: '처음부터', onClick: resetFlow }],
+      actions: [{ label: '시간 흐르기', primary: true, onClick: () => go('lapse') }, { label: '처음부터', onClick: resetFlow }],
     };
   }
   return HINTS[stage] || { main: '', sub: '' };
@@ -184,11 +231,22 @@ function go(stage) {
   }
   if (stage === 'opening') naru.setState('open');
   if (stage === 'ignite') startIgnite();
+  if (stage === 'lapse') {
+    lapseEl.querySelector('p').textContent = '40분 후, 집중이 끊긴 순간';
+    lapseEl.hidden = false; requestAnimationFrame(() => lapseEl.classList.add('on'));
+    setTimeout(() => { lapseEl.classList.remove('on'); setTimeout(() => { lapseEl.hidden = true; if (S.stage === 'lapse') go('summon'); }, 650); }, 2600);
+  }
+  if (stage === 'summon') { S.palmT = 0; }
+  if (stage === 'card') panel.show();
   ui.setHint(hintFor(stage));
 }
 
 function resetFlow() {
   fly.group.visible = false;
+  wave.mesh.visible = false; wave.t = -1;
+  peers.forEach((p) => { p.state = 'hidden'; p.group.visible = false; p.hidden = false; p.sprite.video.pause(); });
+  peerGaze.cancel(); peerGaze.group.visible = false; peerGaze.phase = 'off'; peerGaze.lock.video.pause();
+  panel.hide(); S.pg = null;
   S.ignite = null; S.flyArrived = false; S.aligning = false;
   ui.realign.hidden = true;
   S.hitKey = null;
@@ -314,9 +372,120 @@ function gazeTargets() {
   if (S.stage === 'ignite' && S.flyArrived) {
     return [{ key: 'fly', pos: fly.group.position.clone(), radius: 9 * DEG, obj: fly, onSelect: () => go('found') }];
   }
+  if (S.stage === 'cardgaze') {
+    return [{ key: 'peer', pos: peerGaze.group.position.clone(), radius: 10 * DEG, obj: null, onSelect: () => go('card'), dwell: 0.8 }];
+  }
   return [];
 }
+
+// ── Stay On ──
+// 손 인식 대신: 폰을 손바닥 쪽(아래)으로 내린 자세를 잠시 유지 = '손바닥을 펴 내려다봄'. 화면 길게 누르기도 같은 뜻
+const PALM_PITCH = -55 * DEG, PALM_HOLD = 0.9, HAND_H = 0.42;
+function updateSummon(dt) {
+  if (S.stage !== 'summon' || S.stageT < 1.5) return;
+  const f = camForward(new THREE.Vector3());
+  const down = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) < PALM_PITCH;
+  S.palmT = down ? S.palmT + dt : Math.max(0, S.palmT - dt * 2);
+  ui.setGaze(S.palmT / PALM_HOLD);
+  if (S.palmT >= PALM_HOLD) summon();
+}
+function summon() {
+  if (S.stage !== 'summon') return;
+  ui.setGaze(0);
+  // 손바닥 자리: 화면 가운데가 손 높이(눈 아래 0.42m) 면과 만나는 곳
+  const f = camForward(new THREE.Vector3());
+  const t = HAND_H / Math.max(0.2, -f.y);
+  const hz = Math.hypot(f.x, f.z) || 1;
+  const d = THREE.MathUtils.clamp(t * hz, 0.12, 0.5);
+  const yaw = yawOf(f);
+  const palm = new THREE.Vector3(-Math.sin(yaw) * d, -HAND_H, -Math.cos(yaw) * d);
+  wave.start(palm, yaw);
+  // 파동 앞면이 그 자리에 닿는 순간부터 On이 떠오름(가까운 On 먼저)
+  PEERS_DEF.forEach((def, i) => {
+    const pos = dirFrom(S.baseYaw + def.yaw * DEG, def.pitch * DEG).multiplyScalar(def.dist);
+    peers[i].base.copy(pos); peers[i].pos.copy(pos);
+    const hd = Math.hypot(pos.x - palm.x, pos.z - palm.z);
+    peers[i].rise(waveArrival(hd)); peers[i].play();
+  });
+  S.flyPulse = 0;        // 내 On도 파동 시작과 함께 한 번 박동
+  go('flutter');
+}
+function onFlutterGaze(hit, dt) {
+  // 같은 카테고리 On: 시선이 머무는 동안 응시 과정 영상(머묾 → 반짝 → 입체 → 다가옴)
+  const pg = S.pg;
+  if (!pg) {
+    peers.forEach((p) => { p.hover = THREE.MathUtils.lerp(p.hover, hit && hit.peer === p && p.cat !== 'focus' ? 1 : 0, 0.12); });
+    if (hit && hit.peer.cat === 'focus') { peerGaze.begin(hit.peer); S.pg = { peer: hit.peer, lost: 0, glint: false }; }
+    ui.setTip(hit && hit.peer.cat !== 'focus' ? '다른 일을 하는 On은 멀고 옅게 보여요' : '');
+    ui.setGaze(0);
+    return;
+  }
+  const vt = peerGaze.time();
+  if (vt < GAZE_T.dwell[1]) {
+    pg.lost = hit && hit.peer === pg.peer ? 0 : pg.lost + dt;
+    ui.setGaze(vt / GAZE_T.dwell[1]);
+    if (pg.lost > 0.3) { peerGaze.cancel(); S.pg = null; ui.setGaze(0); }
+    return;
+  }
+  ui.setGaze(0);
+  // 머묾을 넘김 → 반짝 · 다가올 자리(지금 시야의 약간 왼쪽 위, 0.75m — 카드가 오른쪽 아래로 열릴 자리)
+  const f = camForward(new THREE.Vector3());
+  const to = dirFrom(yawOf(f) + 11 * DEG, Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) + 12 * DEG).multiplyScalar(0.75);
+  peerGaze.commit(to);
+  go('approach');
+}
+function peerTargets() {
+  return peers.filter((p) => p.state !== 'hidden' && !p.hidden).map((p) => ({ peer: p, pos: p.pos, radius: Math.max(5 * DEG, Math.atan2(0.09, p.pos.length())) }));
+}
+function updateStayOn(dt) {
+  wave.update(dt);
+  for (const p of peers) p.update(S.t, dt, camera.position);
+  peerGaze.update(S.t, dt, camera.position);
+  if (S.flyPulse >= 0) { S.flyPulse += dt; fly.hover = Math.sin(Math.PI * Math.min(1, S.flyPulse / 0.9)); if (S.flyPulse > 0.9) { S.flyPulse = -1; fly.hover = 0; } }
+  if (S.stage === 'flutter' && S.stageT > 0.6) {
+    const f = camForward(new THREE.Vector3()); let hit = null;
+    for (const tg of peerTargets()) { if (f.angleTo(tg.pos.clone().normalize()) < tg.radius) { hit = tg; break; } }
+    onFlutterGaze(hit, dt);
+  }
+  // 반짝(네 갈래 빛) — G1: 318~332f
+  if (S.pg && !S.pg.glint && peerGaze.time() >= GAZE_T.flash[0]) { S.pg.glint = true; fx.glint(() => toScreen(peerGaze.group.position)); }
+  if (S.stage === 'approach' && peerGaze.phase === 'lock') go('cardgaze');
+  // 카드: On이 앉은 왼쪽 위 모서리에서 열림, On을 따라 공간에 붙어 있음
+  if (['card', 'like', 'liked'].includes(S.stage)) {
+    const sp = toScreen(peerGaze.group.position);
+    const fw = innerWidth - 2 * innerWidth * 0.045;
+    if (sp) panel.place(sp, Math.min(fw * 0.66, 250) / PANEL.w);
+    panel.update(dt);
+    if (S.stage === 'card' && panel.ready) go('like');
+    if (S.stage === 'like') {
+      const h = panel.heartScreen();
+      const c = { x: innerWidth / 2, y: innerHeight / 2 };
+      panel.setHover(!!h && Math.hypot(c.x - h.x, c.y - h.y) < h.r + 34);   // 폰은 눈동자 대신 화면 가운데라 여유를 둠
+    }
+  }
+  fx.update(dt);
+}
+function toScreen(p) {
+  const v = p.clone().project(camera);
+  if (v.z > 1) return null;
+  return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+}
+function flick() {
+  if (S.stage !== 'like' || panel.liked) return;
+  if (!panel.hoverHeart) { ui.setTip('하트를 화면 가운데에 둔 채로 위로 튕겨 주세요'); return; }
+  ui.setTip('');
+  const fb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fb')) || 172;
+  const from = { x: innerWidth / 2, y: innerHeight - fb + 10 };     // 손끝 = 글래스 시야 아래쪽 가운데
+  panel.setHover(false); panel.hoverHeart = true;
+  fx.flit(from, () => panel.heartScreen(), 26 / 24, () => {
+    panel.like(); peerGaze.react = 0.0;                                  // 좋아요 켜짐 + 상대 On이 부풀며 반응
+    setTimeout(() => { if (S.stage === 'like') go('liked'); }, 1100);
+  });
+}
+look.onSwipe = () => flick();
+look.onLongPress = () => { if (S.stage === 'summon' && S.stageT > 0.8) summon(); };
 function updateGaze(dt) {
+  if (['summon', 'flutter', 'approach', 'card', 'like', 'liked', 'lapse'].includes(S.stage)) return;
   const f = camForward(new THREE.Vector3());
   let hit = null;
   for (const tg of gazeTargets()) {
@@ -330,8 +499,9 @@ function updateGaze(dt) {
   if (hit) {
     if (S.gaze.key !== hit.key) S.gaze = { key: hit.key, t: 0 };
     S.gaze.t += dt;
-    ui.setGaze(S.gaze.t / CFG.gazeTime);
-    if (S.gaze.t >= CFG.gazeTime) {
+    const need = hit.dwell || CFG.gazeTime;
+    ui.setGaze(S.gaze.t / need);
+    if (S.gaze.t >= need) {
       S.gaze = { key: null, t: 0 };
       ui.setGaze(0);
       hit.onSelect();
@@ -374,6 +544,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'r' || e.key === 'R') startRealign();
   if (e.key === '+' || e.key === '=') look.onWheel(-120);
   if (e.key === '-') look.onWheel(120);
+  if (e.key === 'f' || e.key === 'F') flick();          // 노트북: 위로 튕기기 대신
+  if (e.key === 'p' || e.key === 'P') look.onLongPress(); // 노트북: 손바닥 대신
 });
 
 // ── 시작 ──
@@ -383,7 +555,8 @@ if (!coarse && CFG.forceMode !== 'phone') {
 }
 ui.startBtn.addEventListener('click', async () => {
   ui.startBtn.disabled = true;
-  fly.play(); naru.prime();                   // iOS: 탭 안에서 영상 재생 시작
+  fly.play(); naru.prime(); peerGaze.prime();   // iOS: 탭 안에서 영상 재생 시작
+  peers.forEach((p) => { const v = p.sprite.video; v.play().then(() => v.pause()).catch(() => {}); });
   mode = CFG.forceMode || (coarse ? 'phone' : 'laptop');
   if (mode === 'phone') {
     const oriP = look.requestGyro();          // iOS: 탭 안에서 바로 요청
@@ -435,6 +608,8 @@ function frame() {
     trail.update(dt);
     updateGaze(dt);
     updateCategories(dt);
+    updateSummon(dt);
+    updateStayOn(dt);
   }
 
   renderer.render(scene, camera);
@@ -452,5 +627,5 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-if (CFG.debug) { ui.debug.hidden = false; window.__app = { look, S, camera, naru, fly }; }
+if (CFG.debug) { ui.debug.hidden = false; window.__app = { look, S, camera, naru, fly, peers, peerGaze, panel, go }; }
 requestAnimationFrame(frame);

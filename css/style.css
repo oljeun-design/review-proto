@@ -32,6 +32,46 @@ body.laptop #roombg, body.nocam #roombg { display: block; }
   clip-path: inset(var(--ft) var(--fs) var(--fb) var(--fs) round var(--fr));
 }
 #touch { z-index: 2; }
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none;
+  -webkit-clip-path: inset(var(--ft) var(--fs) var(--fb) var(--fs) round var(--fr));
+  clip-path: inset(var(--ft) var(--fs) var(--fb) var(--fs) round var(--fr)); }
+
+/* 타인 On 카드 — 사용자 UI 레이어(497×557) */
+#panelClip { position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  -webkit-clip-path: inset(var(--ft) var(--fs) var(--fb) var(--fs) round var(--fr));
+  clip-path: inset(var(--ft) var(--fs) var(--fb) var(--fs) round var(--fr)); }
+#panel { position: absolute; left: 0; top: 0; width: 497px; height: 557px; transform-origin: 0 0; will-change: transform, opacity; }
+#panel[hidden] { display: none; }
+#panel .glass { position: absolute; left: 8px; top: 6px; width: 482px; height: 545px; border-radius: 58px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }      /* 뒤는 글래스 흐림(G3: σ16) */
+#panel .l { position: absolute; left: 0; top: 0; width: 497px; height: 557px; }
+#panel .heart-hover, #panel .heart-on, #panel .heart-ring { position: absolute; left: 406px; top: 290px; }
+/* 하트 호버: 둘레 은은한 빛 번짐(숨 쉬듯) + 테두리를 따라 도는 빛 맺힘(2.4초) + 안쪽이 살짝 밝아짐 */
+#panel .heart-hover { width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; opacity: 0; transition: opacity .25s;
+  background: radial-gradient(circle, rgba(255,255,255,.16) 0 24%, rgba(205,225,255,.20) 26%, rgba(205,225,255,0) 62%);
+  animation: breathe 1.6s ease-in-out infinite; }
+#panel .heart-hover .arc { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.95) 40deg, rgba(255,255,255,0) 90deg, rgba(255,255,255,0) 360deg);
+  -webkit-mask: radial-gradient(circle, transparent 0 27px, #000 28px 30px, transparent 31px);
+  mask: radial-gradient(circle, transparent 0 27px, #000 28px 30px, transparent 31px);
+  animation: spin 2.4s linear infinite; }
+#panel.hover .heart-hover { opacity: 1; }
+@keyframes breathe { 0%,100% { transform: scale(.94); filter: brightness(.85); } 50% { transform: scale(1); filter: brightness(1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* 좋아요 켜짐: 하트를 #FF6C95로 채움 + 빛 + 퍼지는 작은 고리 */
+#panel .heart-on { width: 30px; height: 30px; margin: -14px 0 0 -15px; fill: #FF6C95; opacity: 0; transform: scale(.6); transition: opacity .25s, transform .35s cubic-bezier(.2,1.6,.4,1);
+  filter: drop-shadow(0 0 8px rgba(255,108,149,.8)); }
+#panel .heart-ring { width: 66px; height: 66px; margin: -33px 0 0 -33px; border-radius: 50%; border: 1.5px solid rgba(255,108,149,.85); opacity: 0; }
+#panel.liked .heart-on { opacity: 1; transform: scale(1); }
+#panel.liked .heart-ring { animation: ring .9s ease-out 1; }
+@keyframes ring { 0% { opacity: .9; transform: scale(.9); } 100% { opacity: 0; transform: scale(2.4); } }
+
+/* 시간 경과 자막 */
+#lapse { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center;
+  background: rgba(4,12,22,.72); opacity: 0; transition: opacity .6s; pointer-events: none; }
+#lapse.on { opacity: 1; }
+#lapse[hidden] { display: none; }
+#lapse p { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: .01em; color: #fff; }
 
 /* 글래스 시야 프레임: 바깥은 살짝 어둡게 */
 #frame {
