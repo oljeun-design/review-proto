@@ -1,11 +1,11 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=8';
-import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=8';
-import { ui } from './ui.js?v=8';
-import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=8';
+import { Look } from './look.js?v=9';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=9';
+import { ui } from './ui.js?v=9';
+import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=9';
 
-const VERSION = 'v8';
+const VERSION = 'v9';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -421,7 +421,7 @@ function summon() {
   go('flutter');
 }
 // 머묾은 JS 시계로 판단(영상 재생 상태와 무관) — 머무는 동안 그 On이 떠다니기를 멈추고 살짝 밝아짐
-const PEER_DWELL = GAZE_T.dwell[1];
+const PEER_DWELL = 2.0;   // 바라보며 머무는 시간(v9: 1.2 → 2초) — 그동안 On이 멈추고 부풀며 밝아짐
 function releasePeer(p) { if (p && p.state === 'held') p.state = p.held || 'idle'; }
 function onFlutterGaze(hit, dt) {
   let pg = S.pg;
@@ -447,7 +447,7 @@ function onFlutterGaze(hit, dt) {
   ui.setGaze(0);
   // 머묾을 넘김 → 응시 영상(반짝 · 입체 · 다가옴)으로. 다가올 자리: 지금 시야의 약간 왼쪽 위 0.75m(카드가 오른쪽 아래로 열릴 자리)
   pg.peer.hover = 0;
-  peerGaze.begin(pg.peer, PEER_DWELL);
+  peerGaze.begin(pg.peer, GAZE_T.dwell[1]);   // 영상은 머묾이 끝난 자리(28f)부터
   const f = camForward(new THREE.Vector3());
   const to = dirFrom(yawOf(f) + 11 * DEG, Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) + 12 * DEG).multiplyScalar(0.75);
   peerGaze.commit(to);
@@ -477,7 +477,7 @@ function updateStayOn(dt) {
     onFlutterGaze(hit, dt);
   }
   // 반짝(네 갈래 빛) — G1: 318~332f
-  if (S.pg && !S.pg.glint && peerGaze.time() >= GAZE_T.flash[0]) { S.pg.glint = true; fx.glint(() => toScreen(peerGaze.group.position)); }
+  if (S.pg && !S.pg.glint && peerGaze.time() >= GAZE_T.flash[0]) { S.pg.glint = true; fx.glint(() => toScreen(peerGaze.group.position), (GAZE_T.flash[1] - GAZE_T.flash[0]) / 0.55); }
   if (S.stage === 'approach' && peerGaze.phase === 'lock') go('cardgaze');
   // 카드: On이 앉은 왼쪽 위 모서리에서 열림, On을 따라 공간에 붙어 있음
   if (['card', 'like', 'liked'].includes(S.stage)) {
@@ -492,7 +492,7 @@ function updateStayOn(dt) {
       const over = !!h && Math.hypot(c.x - h.x, c.y - h.y) < h.r + 40;   // 폰은 눈동자 대신 화면 가운데라 여유를 둠
       if (!panel.liked && !S.liking) {
         panel.setHover(over);
-        // 하트에 시선이 닿으면 짧게(0.5초) 머문 뒤 바로 공감이 날아감 — 위로 튕기기 없음
+        // 하트에 시선이 닿으면 1.5초 머문 뒤 바로 공감이 날아감 — 위로 튕기기 없음
         S.heartT = over ? (S.heartT || 0) + dt : Math.max(0, (S.heartT || 0) - dt * 2);
         ui.setGaze(S.heartT / HEART_DWELL);
         if (S.heartT >= HEART_DWELL) { ui.setGaze(0); flick(); }
@@ -501,7 +501,7 @@ function updateStayOn(dt) {
   }
   fx.update(dt);
 }
-const HEART_DWELL = 0.5;
+const HEART_DWELL = 1.5;   // v9: 0.5 → 1.5초
 function toScreen(p) {
   const v = p.clone().project(camera);
   if (v.z > 1) return null;

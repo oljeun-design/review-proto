@@ -1,7 +1,7 @@
 // Stay On — 타인의 On 불러오기 · 응시 · 다가옴 · 패널 · flit 공감
 // 기준: G1 Stay On 열림 3.0(파동 · 떠오름 · 응시 단계) · G3 flit 2.1(카드 · 하트 호버 · flit 궤적 · 좋아요) — 맥 illside_comp/storyboard
 import * as THREE from 'three';
-import { VideoSprite } from './scene.js?v=8';
+import { VideoSprite } from './scene.js?v=9';
 
 const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const bump = (x, a, b) => { const t = ramp(x, a, b); return Math.sin(Math.PI * t); };
@@ -66,6 +66,8 @@ export const PEER_PLANE = 1.007 * 0.55;
 const IDLE_K = 1.5;   // 평소(단순화 껍데기)는 작아서 공간에서 잘 안 보임 → 1.5배
 export const GAZE_T = { dwell: [0, 28 / FPS], hover: [28 / FPS, 54 / FPS], flash: [34 / FPS, 48 / FPS], morph: [50 / FPS, 80 / FPS], go: [84 / FPS, 174 / FPS], lock: [148 / FPS, 180 / FPS] };
 // (G1 3.0 프레임 284 기준: 머묾 284~312 · 반짝 312~338 · 네 갈래 빛 318~332 · 입체 334~364 · 다가옴 368~458 · 측면 432~464)
+// 응시 과정이 다 보이도록 구간별로 느리게(v9): 깨어남·반짝 0.55배, 입체로 변함 0.55배, 다가옴 0.75배, 고정 1배
+export const GAZE_RATE = (vt) => (vt < GAZE_T.go[0] ? 0.55 : vt < GAZE_T.go[1] ? 0.75 : 1);
 export class PeerOn {
   constructor(src, { pos, cat, dim = 1, phase = 0 }) {
     this.group = new THREE.Group();
@@ -98,7 +100,7 @@ export class PeerOn {
     this.group.lookAt(camPos);
     const rk = this.react >= 0 ? bump(this.react, 0, 0.9) : 0;
     if (this.react >= 0) { this.react += dt; if (this.react > 0.9) this.react = -1; }
-    this.group.scale.setScalar(IDLE_K * (1 + 0.10 * rk));
+    this.group.scale.setScalar(IDLE_K * (1 + 0.10 * rk + 0.12 * this.hover));   // 바라보는 동안 살짝 부풀며 밝아짐
     this.sprite.u.uOpacity.value = this.hidden ? 0 : op * this.dimK;
     this.sprite.u.uGain.value = 1 + 0.6 * this.hover + 0.9 * rk;
   }
@@ -120,7 +122,7 @@ export class PeerGaze {
   begin(peer, at = 0) {   // 머묾을 넘긴 뒤 시작 — 응시 영상은 at(초)부터. 시간은 JS 시계가 이끌고 영상은 따라옴(폰에서 영상 시간이 멈춰도 진행)
     this.peer = peer; this.phase = 'dwell'; this.clock = at; this.rate = 1;
     this.from.copy(peer.pos); this.group.position.copy(peer.pos); this.k0 = IDLE_K;
-    const v = this.gaze.video; try { v.currentTime = at; } catch (e) {} v.playbackRate = 1; v.play().catch(() => {});
+    const v = this.gaze.video; try { v.currentTime = at; } catch (e) {} this.rate = GAZE_RATE(at); v.playbackRate = this.rate; v.play().catch(() => {});
     this.group.visible = true; this.gaze.mesh.visible = true; this.lock.mesh.visible = false;
     peer.sprite.u.uOpacity.value = 0; peer.hidden = true;
   }
@@ -136,13 +138,15 @@ export class PeerGaze {
     const mid = this.from.clone().lerp(this.to, 0.5);
     const side = new THREE.Vector3().subVectors(this.to, this.from).cross(new THREE.Vector3(0, 1, 0)).normalize();
     this.ctrl.copy(mid).addScaledVector(side, 0.18).add(new THREE.Vector3(0, 0.08, 0));   // 직선 대신 곡선으로(G1 bow)
-    this.gaze.video.playbackRate = 1.15; this.rate = 1.15;
+    
   }
   update(t, dt, camPos) {
     if (!this.peer) return;
     if (this.phase === 'dwell' || this.phase === 'go') {
-      this.clock += dt * this.rate;
+      const r = GAZE_RATE(this.clock);
+      this.clock += dt * r;
       const v = this.gaze.video;
+      if (r !== this.rate) { this.rate = r; try { v.playbackRate = r; } catch (e) {} }
       if (v.paused && !v.ended) v.play().catch(() => {});
       if (v.readyState >= 2 && Math.abs(v.currentTime - this.clock) > 0.3 && this.clock < this.dur()) { try { v.currentTime = this.clock; } catch (e) {} }
     }
