@@ -276,9 +276,9 @@ export class Trail {
   update(dt) {
     for (const it of this.items) {
       if (it.life <= 0) continue;
-      it.life -= dt / 0.7;
+      it.life -= dt / 0.45;
       if (it.life <= 0) { it.s.visible = false; continue; }
-      it.s.material.opacity = it.life * 0.7;
+      it.s.material.opacity = it.life * 0.18;   // 12/07: 빛꼬리 약하게(0.7 → 0.18)
       it.s.scale.setScalar(it.size * (0.4 + 0.6 * it.life));
     }
   }

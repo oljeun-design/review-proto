@@ -1,10 +1,10 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=4';
-import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=4';
-import { ui } from './ui.js?v=4';
+import { Look } from './look.js?v=5';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=5';
+import { ui } from './ui.js?v=5';
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -228,13 +228,13 @@ function flyAnchor(out = new THREE.Vector3()) {
 
 // ── 점화: 불씨 → 나비 → 왼쪽 위로 ──
 // 점화: 잔불이 '집중하기' 스노우볼로 옮겨감 → 닿아서 살짝 일렁이며 합쳐짐(스노우볼이 한 번 밝아짐) → 그 자리에서 On이 피어나 왼쪽 위로
-const CARRY = 1.7, MERGE = 0.9, BIRTH = 0.9, FLY = 2.6;
+const CARRY = 2.8, MERGE = 0.9, BIRTH = 0.9, FLY = 2.6;   // 12/07: 잔불이 옮겨가는 움직임을 더 천천히(1.7 → 2.8초)
 function startIgnite() {
   const from = naru.uvWorld('focus', new THREE.Vector3()).add(new THREE.Vector3(0, 0.03 * S.naruScale, 0));   // 집중하기 스노우볼에서 피어남
   const to = flyAnchor();
   const c1 = from.clone().add(new THREE.Vector3(0, 0.28, 0));
   const c2 = to.clone().lerp(from, 0.25).add(new THREE.Vector3(0, -0.06, 0));
-  S.ignite = { t: 0, from, to, c1, c2, done: false, bloomed: false, ballFrom: new THREE.Vector2(0, 0), ballTo: naru.uvLocal('focus').clone().add(new THREE.Vector2(0, 0.012)) };
+  S.ignite = { t: 0, tick: 0, from, to, c1, c2, done: false, bloomed: false, ballFrom: new THREE.Vector2(0, 0), ballTo: naru.uvLocal('focus').clone().add(new THREE.Vector2(0, 0.012)) };
   S.flyArrived = false;
   fly.group.visible = false;
   fly.size = 0.01;
@@ -286,7 +286,7 @@ function updateIgnite(dt) {
     bezier(I.from, I.c1, I.c2, I.to, e, _b);
     fly.group.position.copy(_b);
     fly.size = FLY_S0 + (FLY_S1 - FLY_S0) * e;
-    if (k < 0.97) trail.emit(_b, 0.03 + 0.02 * (1 - k));
+    if (k < 0.9 && (++I.tick % 3 === 0)) trail.emit(_b, 0.016);   // 12/07: 빛꼬리 약하게 — 3프레임에 한 번, 작게, 옅게(scene.js Trail)
     if (k >= 1) {
       I.done = true;
       S.flyArrived = true;
