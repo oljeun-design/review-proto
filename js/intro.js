@@ -20,15 +20,14 @@ if (start && cv) {
     far: mk('assets/peer_idle_focus_1.0.mp4'),
   };
   // x·y: 화면 비율, s: 화면 폭 대비 크기, z: 가까움(0 멀리 ~ 1 가까이), blur: 초점 밖 정도, op: 밝기, flip: 좌우 뒤집기
+  // 포스터 구도(12/07): 주인공 하나(내 On) + 위 왼쪽 조연 → 오른쪽 아래 작은 On으로 이어지는 대각선, 위쪽 여백은 검정으로 비워 둠, 가장자리에 걸친 흐린 On으로 화면 밖까지 공간이 이어지게
   const ITEMS = [
-    { v: 'far', x: .56, y: .07, s: .26, z: .12, blur: 5, op: .55 },
-    { v: 'far', x: .93, y: .24, s: .20, z: .08, blur: 6, op: .45, flip: true },
-    { v: 'lockA', x: .13, y: .40, s: .42, z: .30, blur: 2.5, op: .7, flip: true },
-    { v: 'lockB', cross: 34, y: .12, s: .32, z: .25, blur: 3, op: .6 },          // 멀리서 천천히 가로질러 감(flit)
-    { v: 'lockB', x: .86, y: .46, s: .62, z: .55, op: .9 },
-    { v: 'lockA', x: .18, y: .16, s: .70, z: .62, op: .95, flip: true },
-    { v: 'me', x: .60, y: .30, s: 1.18, z: .9, op: 1 },                          // 내 On — 가장 가깝고 또렷하게
-    { v: 'lockA', x: .02, y: .74, s: 1.6, z: 1.0, blur: 14, op: .34 },        // 눈앞을 스치는 흐린 On(깊이감)
+    { v: 'far', x: .86, y: .07, s: .24, z: .10, blur: 5, op: .5 },                 // 먼 점 — 오른쪽 위 균형
+    { v: 'far', x: .09, y: .44, s: .22, z: .14, blur: 4, op: .42, flip: true },     // 먼 점 — 왼쪽 아래 균형
+    { v: 'lockA', x: .21, y: .14, s: .64, z: .6, op: .9, flip: true },             // 조연
+    { v: 'me', x: .63, y: .30, s: 1.3, z: .9, op: 1 },                             // 주인공: 내 On
+    { v: 'lockB', x: .88, y: .51, s: .44, z: .42, blur: 1.5, op: .8 },             // 대각선 끝
+    { v: 'lockA', x: 1.03, y: .76, s: 1.5, z: 1.0, blur: 14, op: .3 },             // 오른쪽 가장자리에 걸친 흐린 On(깊이)
   ].map((it, i) => ({ ...it, ph: i * 1.7 }));
 
   let W = 0, H = 0, D = 1;
@@ -59,8 +58,8 @@ if (start && cv) {
       let x = it.x, y = it.y;
       if (it.cross) { const u = ((t + p * 3) / it.cross) % 1; x = -.25 + 1.5 * u; y += .05 * Math.sin(u * Math.PI * 2); }
       // 느리게 떠다님 — 가까울수록 크게
-      x += (.012 + .02 * z) * Math.sin(t / (6.3 + p) + p);
-      y += (.010 + .016 * z) * Math.sin(t / (4.7 + p * .6) + 2 * p);
+      x += (.007 + .012 * z) * Math.sin(t / (6.3 + p) + p);
+      y += (.006 + .010 * z) * Math.sin(t / (4.7 + p * .6) + 2 * p);
       x -= cur.x * (z - .4) * .09; y -= cur.y * (z - .4) * .06;
       const s = it.s * W * (1 + .025 * Math.sin(t / 3.1 + p));
       const cx = x * W, cy = y * H;

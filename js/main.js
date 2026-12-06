@@ -1,11 +1,11 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=10';
-import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=10';
-import { ui } from './ui.js?v=10';
-import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=10';
+import { Look } from './look.js?v=11';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=11';
+import { ui } from './ui.js?v=11';
+import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=11';
 
-const VERSION = 'v10';
+const VERSION = 'v11';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {

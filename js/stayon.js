@@ -1,7 +1,7 @@
 // Stay On — 타인의 On 불러오기 · 응시 · 다가옴 · 패널 · flit 공감
 // 기준: G1 Stay On 열림 3.0(파동 · 떠오름 · 응시 단계) · G3 flit 2.1(카드 · 하트 호버 · flit 궤적 · 좋아요) — 맥 illside_comp/storyboard
 import * as THREE from 'three';
-import { VideoSprite } from './scene.js?v=10';
+import { VideoSprite } from './scene.js?v=11';
 
 const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const bump = (x, a, b) => { const t = ramp(x, a, b); return Math.sin(Math.PI * t); };
