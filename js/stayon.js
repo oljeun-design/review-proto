@@ -1,7 +1,7 @@
 // Stay On — 타인의 On 불러오기 · 응시 · 다가옴 · 패널 · flit 공감
 // 기준: G1 Stay On 열림 3.0(파동 · 떠오름 · 응시 단계) · G3 flit 2.1(카드 · 하트 호버 · flit 궤적 · 좋아요) — 맥 illside_comp/storyboard
 import * as THREE from 'three';
-import { VideoSprite } from './scene.js?v=12';
+import { VideoSprite } from './scene.js?v=13';
 
 const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 const bump = (x, a, b) => { const t = ramp(x, a, b); return Math.sin(Math.PI * t); };
@@ -63,7 +63,9 @@ export class Wave {
 // ── 타인 On: 평소(단순화한 입체 껍데기 + 카테고리 심지) → 응시(머묾 · 반짝 · 입체로 변함 · 다가옴 · 측면 고정)
 // 렌더 화면 한 변 = 장면 1.007 단위(DFIX 1.399, 50mm) × 방 축척
 export const PEER_PLANE = 1.007 * 0.55;
-const IDLE_K = 1.5;   // 평소(단순화 껍데기)는 작아서 공간에서 잘 안 보임 → 1.5배
+const IDLE_K = 0.95;  // 평소: 2.3~3.2m 멀리 작게(v13). 바라보면 다가오며 커짐
+const PULL = 0.3;     // 머무는 동안 내 쪽으로 최대 30% 다가오고 30% 부풂 → 화면에서 약 1.8배
+export const NEAR_K = 0.7, NEAR_D = 0.7;   // 다가온 뒤: 0.7m 앞, 0.7배 — 처음(멀리)보다 화면에서 약 2.5~3배
 export const GAZE_T = { dwell: [0, 28 / FPS], hover: [28 / FPS, 54 / FPS], flash: [34 / FPS, 48 / FPS], morph: [50 / FPS, 80 / FPS], go: [84 / FPS, 174 / FPS], lock: [148 / FPS, 180 / FPS] };
 // (G1 3.0 프레임 284 기준: 머묾 284~312 · 반짝 312~338 · 네 갈래 빛 318~332 · 입체 334~364 · 다가옴 368~458 · 측면 432~464)
 // 응시 과정이 다 보이도록 구간별로 느리게(v9): 깨어남·반짝 0.55배, 입체로 변함 0.55배, 다가옴 0.75배, 고정 1배
@@ -75,7 +77,7 @@ export class PeerOn {
     this.sprite.mesh.renderOrder = 14;
     this.group.add(this.sprite.mesh);
     this.base = pos.clone(); this.cat = cat; this.dimK = dim; this.phase = phase;
-    this.state = 'hidden'; this.riseT = 0; this.arrive = 0; this.hover = 0; this.react = -1;
+    this.state = 'hidden'; this.riseT = 0; this.arrive = 0; this.hover = 0; this.react = -1; this.float = null;
     this.group.visible = false;
     this.pos = pos.clone();
   }
@@ -92,15 +94,18 @@ export class PeerOn {
       if (this.riseT >= 0.5) this.state = 'idle';
     }
     if (this.state === 'rising' || this.state === 'idle') {
-      // 한자리에 고착되지 않고 느리게 떠다님 — 곡선, 사용자 쪽으로 다가오지 않음
+      // 한자리에 고착되지 않고 느리게 떠다님 — 곡선, 스스로 다가오지는 않음
       const p = this.phase;
-      this.pos.set(this.base.x + 0.05 * Math.sin(t / 7.3 + p), this.base.y + 0.035 * Math.sin(t / 5.1 + 2 * p) + dy, this.base.z + 0.04 * Math.sin(t / 9.1 + 1.3 * p));
+      this.float = this.float || new THREE.Vector3();
+      this.float.set(this.base.x + 0.08 * Math.sin(t / 7.3 + p), this.base.y + 0.05 * Math.sin(t / 5.1 + 2 * p) + dy, this.base.z + 0.06 * Math.sin(t / 9.1 + 1.3 * p));
     }
+    // 바라보는 만큼 내 쪽으로 끌려옴(머묾 중 멈춘 자리에서) — 시선을 떼면 제자리로
+    if (this.float) this.pos.copy(this.float).lerp(camPos, PULL * this.hover);
     this.group.position.copy(this.pos);
     this.group.lookAt(camPos);
     const rk = this.react >= 0 ? bump(this.react, 0, 0.9) : 0;
     if (this.react >= 0) { this.react += dt; if (this.react > 0.9) this.react = -1; }
-    this.group.scale.setScalar(IDLE_K * (1 + 0.10 * rk + 0.12 * this.hover));   // 바라보는 동안 살짝 부풀며 밝아짐
+    this.group.scale.setScalar(IDLE_K * (1 + 0.10 * rk + PULL * this.hover));   // 바라보는 동안 다가오며 부풀고 밝아짐
     this.sprite.u.uOpacity.value = this.hidden ? 0 : op * this.dimK;
     this.sprite.u.uGain.value = 1 + 0.6 * this.hover + 0.9 * rk;
   }
@@ -121,7 +126,7 @@ export class PeerGaze {
   prime() { for (const s of [this.gaze, this.lock]) { const v = s.video; v.play().then(() => v.pause()).catch(() => {}); } }
   begin(peer, at = 0) {   // 머묾을 넘긴 뒤 시작 — 응시 영상은 at(초)부터. 시간은 JS 시계가 이끌고 영상은 따라옴(폰에서 영상 시간이 멈춰도 진행)
     this.peer = peer; this.phase = 'dwell'; this.clock = at; this.rate = 1;
-    this.from.copy(peer.pos); this.group.position.copy(peer.pos); this.k0 = IDLE_K;
+    this.from.copy(peer.pos); this.group.position.copy(peer.pos); this.k0 = peer.group.scale.x;   // 머묾 끝 크기에서 이어서
     const v = this.gaze.video; try { v.currentTime = at; } catch (e) {} this.rate = GAZE_RATE(at); v.playbackRate = this.rate; v.play().catch(() => {});
     this.group.visible = true; this.gaze.mesh.visible = true; this.lock.mesh.visible = false;
     peer.sprite.u.uOpacity.value = 0; peer.hidden = true;
@@ -164,9 +169,9 @@ export class PeerGaze {
     this.group.lookAt(camPos);
     const rk = this.react >= 0 ? bump(this.react, 0, 0.9) : 0;
     if (this.react >= 0) { this.react += dt; if (this.react > 0.9) this.react = -1; }
-    // 크기: 평소 크기(IDLE_K)에서 입체로 변하는 동안 다가온 뒤 크기(0.62)로 — 화면을 가리지 않게
-    const mk = ramp(vt, GAZE_T.morph[0], GAZE_T.go[1]);
-    this.group.scale.setScalar(((this.k0 || 1) + (0.62 - (this.k0 || 1)) * mk) * (1 + 0.10 * rk));
+    // 크기: 제자리에서 반짝·입체로 변하는 동안은 머묾 끝 크기 유지 → 다가오는 동안 NEAR_K로(거리가 줄어 화면에서는 계속 커짐)
+    const mk = smoother(ramp(vt, GAZE_T.go[0], GAZE_T.go[1]));
+    this.group.scale.setScalar(((this.k0 || 1) + (NEAR_K - (this.k0 || 1)) * mk) * (1 + 0.10 * rk));
     for (const s of [this.gaze, this.lock]) s.u.uGain.value = 1 + 0.9 * rk;
   }
 }

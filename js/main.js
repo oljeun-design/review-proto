@@ -1,11 +1,11 @@
 // I'llsle 재심사 프로토타입 v1 — 폰 AR 가이드형 체험 (카메라 + 자이로 3DoF)
 import * as THREE from 'three';
-import { Look } from './look.js?v=12';
-import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=12';
-import { ui } from './ui.js?v=12';
-import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival } from './stayon.js?v=12';
+import { Look } from './look.js?v=13';
+import { NaruVideo, VideoButterfly, CATEGORY_NAME, CATS, Trail, Reticle, makeLaptopDesk } from './scene.js?v=13';
+import { ui } from './ui.js?v=13';
+import { Wave, PeerOn, PeerGaze, Fx, Panel, PANEL, GAZE_T, waveArrival, NEAR_D } from './stayon.js?v=13';
 
-const VERSION = 'v12';
+const VERSION = 'v13';
 const DEG = Math.PI / 180;
 const Q = new URLSearchParams(location.search);
 const CFG = {
@@ -45,20 +45,20 @@ scene.add(naru.group, fly.group, reticle.group);
 // ── Stay On: 타인 On (G1 3.0 렌더 — 심지 = 카테고리 색. 같은 카테고리(집중하기)는 가깝고 또렷, 다른 카테고리는 멀고 옅게)
 const wave = new Wave(); scene.add(wave.mesh);
 const PEERS_DEF = [   // 사방에(12/07 요청). yaw +: 왼쪽, 정면 = 나루를 놓은 방향, 내 On 자리(25°·30°)는 피함
-  // 같은 카테고리(집중하기, 라벤더 심지) — 가깝고 또렷
-  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -24, pitch: 4, dist: 1.2, phase: 0.0 },
-  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 6, pitch: 9, dist: 1.05, phase: 1.7 },
-  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: 50, pitch: 2, dist: 1.4, phase: 3.1 },
-  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 105, pitch: 7, dist: 1.3, phase: 0.9 },
-  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -78, pitch: 10, dist: 1.35, phase: 2.6 },
-  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 165, pitch: 4, dist: 1.5, phase: 4.0 },
-  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -140, pitch: 6, dist: 1.25, phase: 5.2 },
-  // 다른 카테고리 · 카테고리 없음 — 멀고 옅게
-  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -52, pitch: 15, dist: 2.3, dim: 0.7, phase: 4.4 },
-  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: 75, pitch: 17, dist: 2.7, dim: 0.6, phase: 2.2 },
-  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: 135, pitch: 14, dist: 2.5, dim: 0.7, phase: 1.1 },
-  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: -112, pitch: 19, dist: 2.8, dim: 0.6, phase: 3.7 },
-  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -175, pitch: 12, dist: 2.6, dim: 0.65, phase: 0.4 },
+  // 같은 카테고리(집중하기, 라벤더 심지) — 다른 On보다 가깝고 또렷, 그래도 멀리 작게(v13: 바라보면 다가오며 커지는 차이가 보이게)
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -24, pitch: 4, dist: 2.6, phase: 0.0 },
+  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 6, pitch: 8, dist: 2.3, phase: 1.7 },
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: 50, pitch: 3, dist: 3.0, phase: 3.1 },
+  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 105, pitch: 6, dist: 2.8, phase: 0.9 },
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -78, pitch: 9, dist: 2.9, phase: 2.6 },
+  { src: 'assets/peer_idle_focusB_1.0.mp4', cat: 'focus', yaw: 165, pitch: 4, dist: 3.2, phase: 4.0 },
+  { src: 'assets/peer_idle_focus_1.0.mp4', cat: 'focus', yaw: -140, pitch: 6, dist: 2.7, phase: 5.2 },
+  // 다른 카테고리 · 카테고리 없음 — 더 멀고 옅게
+  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -52, pitch: 13, dist: 4.4, dim: 0.7, phase: 4.4 },
+  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: 75, pitch: 14, dist: 4.8, dim: 0.6, phase: 2.2 },
+  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: 135, pitch: 12, dist: 4.6, dim: 0.7, phase: 1.1 },
+  { src: 'assets/peer_idle_breath_1.0.mp4', cat: 'breath', yaw: -112, pitch: 15, dist: 5.0, dim: 0.6, phase: 3.7 },
+  { src: 'assets/peer_idle_none_1.0.mp4', cat: 'none', yaw: -175, pitch: 11, dist: 4.7, dim: 0.65, phase: 0.4 },
 ];
 const peers = PEERS_DEF.map((d) => new PeerOn(d.src, { pos: new THREE.Vector3(), cat: d.cat, dim: d.dim || 1, phase: d.phase }));
 peers.forEach((p) => scene.add(p.group));
@@ -445,11 +445,11 @@ function onFlutterGaze(hit, dt) {
   if (pg.lost > 1.5) { releasePeer(pg.peer); S.pg = null; ui.setGaze(0); return; }
   if (pg.d < PEER_DWELL) return;
   ui.setGaze(0);
-  // 머묾을 넘김 → 응시 영상(반짝 · 입체 · 다가옴)으로. 다가올 자리: 지금 시야의 약간 왼쪽 위 0.75m(카드가 오른쪽 아래로 열릴 자리)
+  // 머묾을 넘김 → 응시 영상(반짝 · 입체 · 다가옴)으로. 다가올 자리: 지금 시야의 약간 왼쪽 위 0.7m(카드가 오른쪽 아래로 열릴 자리)
   pg.peer.hover = 0;
   peerGaze.begin(pg.peer, GAZE_T.dwell[1]);   // 영상은 머묾이 끝난 자리(28f)부터
   const f = camForward(new THREE.Vector3());
-  const to = dirFrom(yawOf(f) + 11 * DEG, Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) + 12 * DEG).multiplyScalar(0.75);
+  const to = dirFrom(yawOf(f) + 11 * DEG, Math.asin(THREE.MathUtils.clamp(f.y, -1, 1)) + 12 * DEG).multiplyScalar(NEAR_D);
   peerGaze.commit(to);
   go('approach');
 }
